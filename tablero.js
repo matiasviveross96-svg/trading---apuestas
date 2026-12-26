@@ -3,7 +3,7 @@
 const Tablero = (() => {
   const { num, dec, lin, minimo, de100, preguntas, veredicto, opciones, junta, monto } = Modelo, CERCA = "Hoy y mañana";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";"), ent = s => parseInt(String(s ?? "").replace(/\D/g, ""), 10) || 0, plata = n => "$" + Math.round(n).toLocaleString("es-AR");
-  function crear(tab, com, { resumen, guardar, jugar, plan }) {
+  function crear(tab, com, { resumen, guardar, jugar, plan, calcular }) {
     let J = [], S = { liga: CERCA, id: null, orden: "conv", todas: false }, M = {}, fijas = [], CC = {}, CM = {};
     let mia = []; try { mia = JSON.parse(localStorage.getItem("mis-apuestas-combi")) || []; } catch { }
     const guardaMia = () => { try { localStorage.setItem("mis-apuestas-combi", JSON.stringify(mia)); } catch { } };
@@ -46,9 +46,10 @@ const Tablero = (() => {
       const g = actual(); if (!g) { Z("det").innerHTML = ""; return; }
       Z("det").innerHTML = `<h2 class="sep">${esc(g.a)} - ${esc(g.h)}</h2><p>${esc([cuando(g), g.nota].filter(Boolean).join(". "))}</p>` + preguntas(g).map(q => `<div class="q" data-q="${q.k}"><h3>${esc(q.t)}</h3><p class="s">En TucánWin: ${esc(q.en)}${q.est ? ". Estimado a partir de las otras cuotas" : ""}</p>${q.o.map((o, i) => {
         const k = q.k + i, c = num(cta(g)[k]), [v, t] = aviso(o[1], c, q.mov ? null : g.datos.m?.[k]);
-        return `<details class="op ${v.c}" data-op="${k}"><summary><span><b class="nom">${esc(o[0])}</b><span class="tr"><i style="width:${o[1] * 100}%"></i></span><span class="s"><span class="pasa">Sale ${de100(o[1])} de cada 100</span></span></span><span class="der"><b class="tag ${v.c}">${v.t}</b><span class="s">desde</span><span class="num">${dec(minimo(o[1]))}</span></span></summary><div class="cu"><p class="s cod">${o[2] ? "Buscala como: " + esc(o[2]) : ""}</p><p class="luz" aria-live="polite">${t}</p><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-c="${k}" value="${esc(cta(g)[k])}" placeholder="${dec(minimo(o[1]))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-m="${k}" value="${esc(M[g.id + k])}" placeholder="$"></label></div><div class="bot"><button class="go" data-jug="${k}">La jugué</button><button data-sumar="${k}" aria-pressed="${enMia(g, k)}">${enMia(g, k) ? "En tu combinada" : "Sumar a combinada"}</button></div></div></details>`;
+        return `<details class="op ${v.c}" data-op="${k}"><summary><span><b class="nom">${esc(o[0])}</b><span class="tr"><i style="width:${o[1] * 100}%"></i></span><span class="s"><span class="pasa">Sale ${de100(o[1])} de cada 100</span></span></span><span class="der"><b class="tag ${v.c}">${v.t}</b><span class="s">desde</span><span class="num">${dec(minimo(o[1]))}</span></span></summary><div class="cu"><p class="s cod">${o[2] ? "Buscala como: " + esc(o[2]) : ""}</p><p class="luz" aria-live="polite">${t}</p><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-c="${k}" value="${esc(cta(g)[k])}" placeholder="${dec(minimo(o[1]))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-m="${k}" value="${esc(M[g.id + k])}" placeholder="$"></label></div><p class="cobra" data-cob="${k}"></p><div class="bot"><button class="go" data-jug="${k}">La jugué</button><button data-sumar="${k}" aria-pressed="${enMia(g, k)}">${enMia(g, k) ? "En tu combinada" : "Sumar a combinada"}</button></div></div></details>`;
       }).join("")}${q.k === "hc" || q.k === "to" ? `<p class="s emp">${q.e}</p><label class="s otro">¿TucánWin tiene otro número${q.k === "hc" ? " para " + esc(g.a) : ""}? <input type="text" data-l="${q.k}" value="${esc(linea(g)[q.k] ?? lin(q.l))}"></label>` : ""}</div>`).join("");
     }
+    const cobro = k => { const g = actual(), c = num(cta(g)[k]), m = ent(M[g.id + k]); tab.querySelector(`[data-cob="${k}"]`).innerHTML = c > 1 && m > 0 ? `Si sale, cobrás <b>${plata(m * c)}</b>: ganás ${plata(m * (c - 1))}` : ""; };
     function repinta() { // al escribir cambia solo lo necesario, para no perder el lugar
       const g = actual();
       preguntas(g).forEach(q => {
@@ -59,6 +60,7 @@ const Tablero = (() => {
     }
 
     /* ---------- combinadas ---------- */
+    let pone = 1000; try { pone = +localStorage.getItem("mis-apuestas-monto") || 1000; } catch { }
     let F = { e: "a", dep: "", dia: "2" }, ver = 9, memo = {}; const abiertas = new Set();
     const hoyFin = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d; };
     const paraCombi = (dep = "", dia = "2") => vivos().filter(g => (!dep || (g.datos.tipo === "nba") === (dep === "nba")) && (dia === "7" || new Date(g.t) < (dia === "1" ? hoyFin() : pasado()))).slice(0, 30);
@@ -72,14 +74,16 @@ const Tablero = (() => {
       const resto = Modelo.combinadas(paraCombi(F.dep, F.dia), Modelo.ESTILOS.find(e => e.id === F.e)).filter(l => !ya.has(claveC(l)));
       fij.forEach(l => l.fija = true); return memo[k] = [...fij, ...resto];
     }
+    // Con la cuota escrita usa esa; si no, la mínima que conviene.
+    const cobra = (k, p) => { const c = num(CC[k]), m = CM[k] === undefined ? pone : ent(CM[k]), q = c > 1 ? c : minimo(p); return m > 0 ? `Con ${plata(m)} ${c > 1 ? "" : `a cuota ${dec(q)} `}cobrás <b>${plata(m * q)}</b>` : ""; };
     function tarjeta(ls, esMia) {
       const p = junta(ls), k = claveC(ls), c = num(CC[k]), [v, t] = aviso(p, c), va = ls.length > 1;
-      return `<div class="cb ${v.c}" data-k="${esc(k)}">${esMia ? "<h2>La tuya</h2>" : ""}<ul>${ls.map(o => `<li><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}<br>${cuando(o.g)}. ${esc(o.cod ? `${o.q.en}: ${o.cod}` : o.q.en)}</span></span><span class="der"><b>${de100(o.p)}%</b>${esMia ? `<button data-sacar="${o.g.id}" aria-label="Sacar ${esc(o.txt)}">✕</button>` : ""}</span></li>`).join("")}</ul>${va ? `<div class="datos"><div><span class="num">${de100(p)} de 100</span><span class="s">veces sale</span></div><div><span class="num">${dec(minimo(p))}</span><span class="s">conviene desde</span></div></div><details${esMia || abiertas.has(k) ? " open" : ""}><summary>${ls.fija ? "Jugarla (guardada en Historial)" : "Jugarla"}</summary><div class="cu"><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-cc="1" value="${esc(CC[k])}" placeholder="${dec(minimo(p))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-cm="1" value="${esc(CM[k])}" placeholder="$"></label></div><p class="luz" aria-live="polite">${c > 1 ? `${v.t}. ${t}` : ""}</p><div class="bot"><button class="go" data-cjug="1">La jugué</button>${esMia ? `<button data-vaciar="1">Vaciar</button>` : ""}</div></div></details>` : "<p>Sumá otra de un partido distinto.</p>"}</div>`;
+      return `<div class="cb ${v.c}" data-k="${esc(k)}">${esMia ? "<h2>La tuya</h2>" : ""}<ul>${ls.map(o => `<li><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}<br>${cuando(o.g)}. ${esc(o.cod ? `${o.q.en}: ${o.cod}` : o.q.en)}</span></span><span class="der"><b>${de100(o.p)}%</b>${esMia ? `<button data-sacar="${o.g.id}" aria-label="Sacar ${esc(o.txt)}">✕</button>` : ""}</span></li>`).join("")}</ul>${va ? `<div class="datos"><div><span class="num">${de100(p)} de 100</span><span class="s">veces sale</span></div><div><span class="num">${dec(minimo(p))}</span><span class="s">conviene desde</span></div></div><p class="cobra">${cobra(k, p)}</p><details${esMia || abiertas.has(k) ? " open" : ""}><summary>${ls.fija ? "Jugarla (guardada en Historial)" : "Jugarla"}</summary><div class="cu"><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-cc="1" value="${esc(CC[k])}" placeholder="${dec(minimo(p))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-cm="1" value="${esc(CM[k] ?? pone.toLocaleString("es-AR"))}" placeholder="$"></label></div><p class="luz" aria-live="polite">${c > 1 ? `${v.t}. ${t}` : ""}</p><div class="bot"><button class="go" data-cjug="1">La jugué</button><button data-calc="1">Calcular</button>${esMia ? `<button data-vaciar="1">Vaciar</button>` : ""}</div></div></details>` : "<p>Sumá otra de un partido distinto.</p>"}</div>`;
     }
-    com.innerHTML = `<div id="mia"></div><div class="filtros"><div class="chips">${Modelo.ESTILOS.map(e => `<button data-fe="${e.id}">${e.t}</button>`).join("")}</div><div class="chips"><button data-fdia="1">Hoy</button><button data-fdia="2">Hoy y mañana</button><button data-fdia="7">Próximos días</button></div><div class="chips"><button data-fdep="">Todo</button><button data-fdep="fut">Fútbol</button><button data-fdep="nba">NBA</button></div></div><p id="cuenta"></p><div class="lote"></div><button data-otras="1">Ver más combinadas</button><p class="s" style="margin-top:20px">¿Querés armar la tuya? En Hoy, abrí una apuesta y tocá “Sumar a combinada”.</p>`;
+    com.innerHTML = `<div id="mia"></div><div class="filtros"><div class="seg n4 riesgo">${Modelo.ESTILOS.map(e => `<button data-fe="${e.id}">${e.t}</button>`).join("")}</div><div class="trio"><label>Cuándo<select data-f="dia"><option value="1">Solo hoy</option><option value="2" selected>Hasta mañana</option><option value="7">Más días</option></select></label><label>Deporte<select data-f="dep"><option value="">Todos</option><option value="fut">Fútbol</option><option value="nba">NBA</option></select></label><label>Pongo $<input type="text" inputmode="numeric" data-pone="1" value="${pone.toLocaleString("es-AR")}"></label></div></div><p id="cuenta"></p><div class="lote"></div><button data-otras="1">Ver más combinadas</button><p class="s" style="margin-top:20px">¿Querés armar la tuya? En Hoy, abrí una apuesta y tocá “Sumar a combinada”.</p>`;
     function pintaLote() {
       const L = lista(), e = Modelo.ESTILOS.find(e => e.id === F.e);
-      com.querySelectorAll("[data-fe],[data-fdia],[data-fdep]").forEach(b => { const d = b.dataset; b.setAttribute("aria-pressed", "fe" in d ? d.fe === F.e : "fdia" in d ? d.fdia === F.dia : d.fdep === F.dep); });
+      com.querySelectorAll("[data-fe]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fe === F.e));
       com.querySelector("#cuenta").textContent = L.length ? `${L.length} para elegir. Salen entre ${de100(Math.min(...L.map(junta)))} y ${de100(Math.max(...L.map(junta)))} de cada 100 veces.${e.id === "a" ? "" : " Pagan más porque se pierden más seguido."}` : "No hay partidos suficientes con estos filtros. Probá con más días o con otro deporte.";
       com.querySelector(".lote").innerHTML = L.slice(0, ver).map(l => tarjeta(l)).join(""); com.querySelector("[data-otras]").hidden = L.length <= ver;
     }
@@ -107,26 +111,30 @@ const Tablero = (() => {
       else if (d.jug) {
         const g = actual(), o = opciones(g).find(o => o.k + o.i === d.jug), m = ent(M[g.id + d.jug]), l = b.closest(".op").querySelector(".luz");
         if (!(o.c > 1 && m > 0)) { l.textContent = "Escribí cuánto paga y cuánto ponés."; return; }
-        if (await jugar(apuesta([o], o.c, m), b)) { delete M[g.id + d.jug]; tab.querySelector(`[data-m="${d.jug}"]`).value = ""; }
+        if (await jugar(apuesta([o], o.c, m), b)) { delete M[g.id + d.jug]; tab.querySelector(`[data-m="${d.jug}"]`).value = ""; cobro(d.jug); }
       }
     });
-    tab.addEventListener("input", e => { const d = e.target.dataset, g = actual(); if (d.c) { cta(g)[d.c] = e.target.value; repinta(); } else if (d.m) M[g.id + d.m] = e.target.value; else if (d.l) { linea(g)[d.l] = e.target.value; repinta(); } });
+    tab.addEventListener("input", e => { const d = e.target.dataset, g = actual(); if (d.c) { cta(g)[d.c] = e.target.value; repinta(); cobro(d.c); } else if (d.m) { M[g.id + d.m] = e.target.value; cobro(d.m); } else if (d.l) { linea(g)[d.l] = e.target.value; repinta(); } });
     tab.addEventListener("change", e => { const d = e.target.dataset; if (d.c || d.l) { const g = actual(); g.tucan.at = new Date().toISOString(); guardar(g); pintaCombi(); } });
     com.addEventListener("click", async e => {
       const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-      if (d.fe || d.fdia || "fdep" in d) { if (d.fe) F.e = d.fe; else if (d.fdia) F.dia = d.fdia; else F.dep = d.fdep; ver = 9; pintaLote(); }
+      if (d.fe) { F.e = d.fe; ver = 9; pintaLote(); }
+      else if (d.calc) { const ls = deTarjeta(b), k = claveC(ls), p = junta(ls), c = num(CC[k]); calcular({ p, cuota: c > 1 ? c : minimo(p), monto: CM[k] === undefined ? pone : ent(CM[k]) }); }
       else if (d.otras) { ver += 9; pintaLote(); }
       else if (d.sacar || d.vaciar) { mia = d.vaciar ? [] : mia.filter(x => x.id !== d.sacar); guardaMia(); pintaMia(); pintaDetalle(); }
       else if (d.cjug) {
-        const ls = deTarjeta(b), k = claveC(ls), c = num(CC[k]), m = ent(CM[k]), cb = b.closest(".cb");
+        const ls = deTarjeta(b), k = claveC(ls), c = num(CC[k]), m = CM[k] === undefined ? pone : ent(CM[k]), cb = b.closest(".cb");
         if (!(c > 1 && m > 0)) { cb.querySelector(".luz").textContent = "Escribí cuánto paga y cuánto ponés."; return; }
-        if (await jugar(apuesta(ls, c, m), b)) { delete CM[k]; cb.querySelector("[data-cm]").value = ""; cb.querySelector(".luz").textContent = "Anotada en Historial."; }
+        if (await jugar(apuesta(ls, c, m), b)) { cb.querySelector(".luz").textContent = "Anotada en Historial."; }
       }
     });
     com.addEventListener("toggle", e => { const cb = e.target.closest(".cb"); if (cb && !e.target.closest("#mia")) abiertas[e.target.open ? "add" : "delete"](cb.dataset.k); }, true);
+    com.addEventListener("change", e => { const f = e.target.dataset.f; if (f) { F[f] = e.target.value; ver = 9; pintaLote(); } });
     com.addEventListener("input", e => {
-      const d = e.target.dataset, ls = deTarjeta(e.target), k = claveC(ls), cb = e.target.closest(".cb"); if (d.cm) { CM[k] = e.target.value; return; }
-      CC[k] = e.target.value; const c = num(e.target.value), [v, t] = aviso(junta(ls), c); cb.className = "cb " + v.c; cb.querySelector(".luz").textContent = c > 1 ? `${v.t}. ${t}` : "";
+      if (e.target.dataset.pone) { pone = ent(e.target.value); try { localStorage.setItem("mis-apuestas-monto", pone); } catch { } pintaMia(); pintaLote(); return; }
+      if (e.target.dataset.f) return;
+      const d = e.target.dataset, ls = deTarjeta(e.target), k = claveC(ls), cb = e.target.closest(".cb"); if (d.cm) { CM[k] = e.target.value; cb.querySelector(".cobra").innerHTML = cobra(k, junta(ls)); return; }
+      CC[k] = e.target.value; cb.querySelector(".cobra").innerHTML = cobra(k, junta(ls)); const c = num(e.target.value), [v, t] = aviso(junta(ls), c); cb.className = "cb " + v.c; cb.querySelector(".luz").textContent = c > 1 ? `${v.t}. ${t}` : "";
     });
     return { fijar(f) { fijas = f; }, propuestas: () => Modelo.ESTILOS.flatMap(e => Modelo.combinadas(paraCombi(), e, 3).map((ls, i) => ls.every(o => o.g.ext) ? { estilo: e.id + (i ? i + 1 : ""), patas: ls.map(pata), prob: +junta(ls).toFixed(4), empieza: new Date(Math.max(...ls.map(o => new Date(o.g.t)))).toISOString() } : null)).filter(Boolean), combi: pintaCombi, cargar(l) { J = l.slice().sort((a, b) => new Date(a.t) - new Date(b.t)); J.forEach(g => g.tucan ||= {}); todo(); }, plan() { if (J.length) { pintaResumen(); } } };
   }

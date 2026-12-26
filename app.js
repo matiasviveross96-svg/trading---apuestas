@@ -15,7 +15,7 @@ const dec = (n, d = 2) => Number(n).toFixed(d).replace(".", ",");
 const cerrada = r => r.resultado === "ganada" || r.resultado === "perdida";
 const gan = r => r.resultado === "ganada" ? r.monto * (r.cuota - 1) : r.resultado === "perdida" ? -r.monto : 0;
 
-let registro = [], borradas = [], propias = [], ver = "mias", fil = "todas", cuantasApp = 12, ajustes = { banca: 100000, limite_semanal: 10000 }, per = "todo", cuantas = 15, ocupado = false, leido = 0;
+let registro = [], borradas = [], propias = [], ver = "mias", fil = "todas", cuantasApp = 12, exacta = null, ajustes = { banca: 100000, limite_semanal: 10000 }, per = "todo", cuantas = 15, ocupado = false, leido = 0;
 let uid = null, deshacer = null, timer, espera;
 
 function say(t, undo) {
@@ -67,7 +67,7 @@ async function guardarPropuestas() {
 
 function verConexion() {
   const u = ajustes.ultima && new Date(ajustes.ultima), hoy = u && u.toDateString() === new Date().toDateString(), hora = u && u.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
-  $("falta").hidden = !!ajustes.conectado; $("actu").hidden = !ajustes.conectado; $("dllave").open = !ajustes.conectado;
+  $("falta").hidden = !!ajustes.conectado; $("actu").hidden = !ajustes.conectado; $("dllave").open = !ajustes.conectado; $("ddatos").open = !ajustes.conectado;
   $("fresco").textContent = u ? `Datos de ${hoy ? "hoy" : "el " + u.toLocaleDateString("es-AR", { day: "numeric", month: "numeric" })} a las ${hora}` : ajustes.conectado ? "" : "Partidos cargados a mano";
   $("estado").textContent = !ajustes.conectado ? "Todavía no están conectados." : `Conectados.${u ? ` Última carga: ${u.toLocaleDateString("es-AR")} a las ${hora}.` : ""}${ajustes.creditos != null ? ` Te quedan ${ajustes.creditos} consultas este mes.` : ""}`;
 }
@@ -108,7 +108,7 @@ const banca = () => +ajustes.banca + registro.reduce((a, r) => a + gan(r), 0);
 const T = Tablero.crear($("tab"), $("combi"), {
   resumen(c, t, x) { $("cab").className = "band " + (c ? "ve" : "court"); $("ver").textContent = t; $("ver2").textContent = x; },
   guardar: g => db(sb.from("apuestas_tablero").update({ tucan: g.tucan }).eq("id", g.id).select("id"), "No se pudo guardar la cuota."),
-  jugar: anotar, plan: () => ({ banca: Math.max(0, banca()), queda: Math.max(0, ajustes.limite_semanal - semana()) })
+  jugar: anotar, calcular({ p, cuota, monto }) { $("r2").value = monto.toLocaleString("es-AR"); $("r4").value = dec(cuota); $("r5").value = Math.max(1, Math.min(95, Math.round(p * 100))); exacta = p; location.hash = "calcular"; }, plan: () => ({ banca: Math.max(0, banca()), queda: Math.max(0, ajustes.limite_semanal - semana()) })
 });
 
 /* ---------- otra apuesta ---------- */
@@ -165,8 +165,10 @@ function verPlata() {
   const D = desde(), en = registro.filter(r => new Date(r.creada) >= D), c = en.filter(cerrada), g = suma(c, gan), pend = en.filter(r => r.resultado === "pendiente"), w = c.filter(r => r.resultado === "ganada").length;
   document.querySelectorAll("[data-per]").forEach(b => b.setAttribute("aria-pressed", b.dataset.per === per));
   $("ph").textContent = !c.length ? "Todavía no hay resultados" : Math.round(g) === 0 ? "Estás igual" : g < 0 ? `Vas perdiendo ${money(-g)}` : `Vas ganando ${money(g)}`;
+  ["per", "tot", "week", "chart"].forEach(i => $(i).hidden = !registro.length); $("vacia").hidden = !!registro.length; document.querySelectorAll("#v-plata .band + .band").forEach(x => x.hidden = !registro.length);
+  if (!registro.length) $("ph").textContent = "Mi plata";
   let pico = 0, ac = 0, caida = 0; [...c].reverse().forEach(r => { ac += gan(r); pico = Math.max(pico, ac); caida = Math.max(caida, pico - ac); });
-  $("tot").innerHTML = [[money(banca()), "te queda para apostar"], [c.length ? (cada100(c) > 0 ? "+" : "") + dec(cada100(c), 1) + "%" : "–", "rendimiento de lo apostado"], [c.length ? `${w} de ${c.length}` : "0", "ganadas"], [money(suma(c, r => +r.monto)), "apostado y cerrado"], [money(suma(pend, r => +r.monto)), `en juego (${pend.length})`], [money(caida), "peor caída"]].map(([a, b]) => `<div><span class="num">${a}</span>${b}</div>`).join("");
+  $("tot").innerHTML = [[money(banca()), "te queda"], [c.length ? (cada100(c) > 0 ? "+" : "") + dec(cada100(c), 1) + "%" : "–", "rendimiento"], [c.length ? `${w} de ${c.length}` : "0", "ganadas"], [money(suma(c, r => +r.monto)), "apostado"], [money(suma(pend, r => +r.monto)), `en juego (${pend.length})`], [money(caida), "peor caída"]].map(([a, b]) => `<div><span class="num">${a}</span>${b}</div>`).join("");
   $("ojo").textContent = c.length && c.length < 200 ? "Con menos de 200 apuestas, el resultado puede ser solo suerte." : "";
   const s = semana(), L = +ajustes.limite_semanal;
   $("week").innerHTML = `<b>Esta semana apostaste ${money(s)} de ${money(L)}</b>${s >= L ? ` <b class="a">Llegaste a tu límite.</b>` : ""}<div class="tr ${s >= L ? "over" : ""}"><i style="width:${Math.min(100, L ? s / L * 100 : 100)}%"></i></div>`;
@@ -188,7 +190,8 @@ function verHistorial() {
   document.querySelectorAll("[data-fil]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fil === fil));
   $("h-mias").hidden = ver !== "mias"; $("h-app").hidden = ver !== "app";
   const c = registro.filter(cerrada), g = suma(c, gan), pend = registro.filter(r => r.resultado === "pendiente"), gd = c.filter(r => r.resultado === "ganada").length;
-  $("hm").innerHTML = cifras([[registro.length, "jugaste"], [`${gd} y ${c.length - gd}`, "ganadas y perdidas"], [(g > 0 ? "+" : "") + money(g), "ganancia o pérdida", g < 0 ? "a" : g > 0 ? "bien" : ""]]);
+  $("hm").innerHTML = cifras([[registro.length, "jugaste"], [`${gd} y ${c.length - gd}`, "ganadas y perdidas"], [(g > 0 ? "+" : "") + money(g), "resultado", g < 0 ? "a" : g > 0 ? "bien" : ""]]);
+  $("hm").hidden = $("filtro").hidden = !registro.length;
   const L = registro.filter(r => fil === "todas" || r.resultado === fil).sort((a, b) => (b.resultado === "pendiente") - (a.resultado === "pendiente"));
   $("log").innerHTML = L.slice(0, cuantas).map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${fecha(r.creada)}. ${esc(r.tipo)}, cuota ${dec(r.cuota)}, pusiste ${money(r.monto)}${r.prob ? `, sale ${Modelo.de100(r.prob)} de cada 100` : ""}</span><br><span class="est ${r.resultado}">${NOM[r.resultado]}${cerrada(r) ? ` ${gan(r) > 0 ? "+" : ""}${money(gan(r))}` : r.resultado === "pendiente" ? `, si sale ganás ${money(r.monto * (r.cuota - 1))}` : ""}</span>${r.automatica ? `<span class="s"> (cerrada sola)</span>` : ""}${r.patas && (r.patas.length > 1 || r.patas[0].f) ? partes(r.patas) : ""}</div><div class="acts">${[["ganada", "Gané"], ["perdida", "Perdí"], ["anulada", "Anulada"]].map(([v, l]) => `<button data-b="${r.id}" data-r="${v}" aria-pressed="${r.resultado === v}">${l}</button>`).join("")}<button data-del="${r.id}">Borrar</button></div></div>`).join("") || `<p>${registro.length ? "No hay ninguna en este grupo." : "Todavía no anotaste ninguna. En Hoy o en Combinadas, escribí cuánto paga y cuánto ponés, y tocá “La jugué”."}</p>`;
   $("vermas").hidden = L.length <= cuantas;
@@ -240,19 +243,27 @@ function simular(banca, monto, n, cuota, p, veces = 2000) {
   return { pierde: pierde / veces, quiebra: quiebra / veces, racha: q(ord(rachas), .5), rachaMala: q(rachas, .95), caida: q(ord(caidas), .5), curvas: pasos.map(a => { a.sort(); return [q(a, .05), q(a, .5), q(a, .95)]; }) };
 }
 function verRiesgo() {
-  if ($("v-mas").hidden) return;
-  const banca = entero($("r1").value), monto = entero($("r2").value), n = entero($("r3").value), c = num($("r4").value), p = num($("r5").value) / 100, el = $("sim");
-  if (!(banca > 0 && monto > 0 && monto <= banca && n > 0 && n <= 1000 && c > 1 && p > 0 && p < 1)) { el.innerHTML = "<p>Revisá los números: el monto no puede superar la banca, hasta 1.000 apuestas y una chance entre 1 y 99.</p>"; return; }
-  const s = simular(banca, monto, n, c, p), W = Math.max(280, el.clientWidth), H = 250, k = s.curvas, fin = k[n];
-  let lo = Math.min(...k.map(x => x[0])), hi = Math.max(...k.map(x => x[2])); const X = i => 8 + i / n * (W - 16), Y = v => 22 + (hi - v) / (hi - lo || 1) * (H - 50), pts = j => k.map((x, i) => X(i).toFixed(1) + "," + Y(x[j]).toFixed(1));
-  el.innerHTML = `<div class="tot"><div><span class="num">${pct(s.pierde)}</span>de las veces terminás perdiendo</div><div><span class="num">${s.racha} seguidas</span>es la peor racha típica. Puede llegar a ${s.rachaMala}</div><div><span class="num">${money(s.caida)}</span>es la caída típica desde tu mejor momento</div></div>
-<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Banca final entre ${money(fin[0])} y ${money(fin[2])}, lo más típico ${money(fin[1])}"><polygon points="${pts(2).concat(pts(0).reverse()).join(" ")}" fill="var(--mark)" opacity=".2"/><line x1="8" x2="${W - 8}" y1="${Y(banca)}" y2="${Y(banca)}" stroke="var(--soft)" stroke-width="2" stroke-dasharray="5 5"/><polyline points="${pts(1).join(" ")}" fill="none" stroke="var(--mark)" stroke-width="3"/><text x="8" y="14">Si va muy bien: ${money(fin[2])}</text><text x="8" y="${H - 6}">Si va muy mal: ${money(fin[0])}</text><text x="${W - 8}" y="${H - 6}" text-anchor="end">Lo típico: ${money(fin[1])}</text></svg>
-<p>${p * c - 1 < 0 ? `<b class="a">Con esa chance y esa cuota perdés a la larga.</b> Necesitás acertar más del ${dec(100 / c, 1)}%.` : `Necesitás acertar más del ${dec(100 / c, 1)}% para no perder.`}${s.quiebra >= .005 ? ` En ${pct(s.quiebra)} de los casos te quedás sin banca.` : ""}</p><p class="s">Muy bien y muy mal son el mejor y el peor 5% de los casos. Usa siempre el mismo monto.</p>`;
+  if ($("v-calcular").hidden) return;
+  const monto = entero($("r2").value), n = +$("r3").value, c = num($("r4").value), g = +$("r5").value, p = exacta ?? g / 100, uno = $("uno"), el = $("sim");
+  $("r5o").textContent = `${g} de cada 100`; $("r3o").textContent = n;
+  document.querySelectorAll("[data-pon]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.pon === monto));
+  if (!(monto > 0 && c > 1)) { uno.innerHTML = "<p>Escribí cuánto ponés y una cuota mayor a 1.</p>"; el.innerHTML = ""; return; }
+  const e = p * c - 1, nec = 100 / c, est = e >= .03 - 1e-9 ? "v" : e >= 0 ? "m" : "r";
+  uno.innerHTML = `<div class="pago"><div class="si"><span>Si sale, cobrás</span><b class="num">${money(monto * c)}</b><span>ganás ${money(monto * (c - 1))}</span></div><div class="no"><span>Si no sale</span><b class="num">${money(-monto)}</b><span>perdés lo que pusiste</span></div></div>
+<div class="cien" aria-hidden="true">${Array.from({ length: 100 }, (_, i) => `<i class="${i < g ? "y" : ""}"></i>`).join("")}</div><p class="s">Verde: las ${g} veces que sale. Gris: las ${100 - g} que no.</p>
+<div class="fallo ${est}"><b>${{ v: "Conviene", m: "Casi", r: "No conviene" }[est]}</b><p>Para no perder tiene que salir ${dec(nec, 0)} de cada 100, y sale ${g}. A la larga ${Math.abs(e) < .005 ? "quedás igual" : `${e > 0 ? "ganás" : "perdés"} unos ${money(Math.abs(e) * monto)} por apuesta`}.</p></div>`;
+  const total = monto * n, s = simular(total, monto, n, c, p), k = s.curvas.map(x => x.map(v => v - total)), fin = k[n], W = Math.max(280, el.clientWidth), H = 210;
+  const paso = Math.max(1, Math.round(n / 10)), I = []; for (let i = 0; i < n; i += paso) I.push(i); I.push(n); // pocos puntos: la curva queda limpia
+  const lo = Math.min(0, ...I.map(i => k[i][0])), hi = Math.max(0, ...I.map(i => k[i][2])), X = i => 4 + i / n * (W - 8), Y = v => 8 + (hi - v) / (hi - lo || 1) * (H - 16), pts = j => I.map(i => X(i).toFixed(1) + "," + Y(k[i][j]).toFixed(1));
+  const sg = v => (v > 0 ? "+" : "") + money(v), diez = Math.round(s.pierde * 10);
+  el.innerHTML = `<p>Poniendo ${money(monto)} cada vez, ${n} veces (${money(total)} en total):</p><div class="tres3">${[["Si va mal", fin[0]], ["Lo típico", fin[1]], ["Si va bien", fin[2]]].map(([t, v]) => `<div><span>${t}</span><b class="num ${v < 0 ? "a" : v > 0 ? "bien" : ""}">${sg(v)}</b></div>`).join("")}</div>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Resultado entre ${money(fin[0])} y ${money(fin[2])}, lo típico ${money(fin[1])}"><polygon points="${pts(2).concat(pts(0).reverse()).join(" ")}" fill="var(--mark)" opacity=".16"/><line x1="4" x2="${W - 4}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="4 5"/><polyline points="${pts(1).join(" ")}" fill="none" stroke="var(--mark)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="s pie"><span>Primera apuesta</span><span>Apuesta ${n}</span></p>
+<ul class="lista"><li><b>${diez === 0 ? "Menos de 1" : diez} de cada 10 veces</b> terminás perdiendo plata.</li><li>Es normal perder <b>${s.racha} seguidas</b>. Puede llegar a ${s.rachaMala}.</li></ul><p class="s">Es una simulación de 2.000 series. “Mal” y “bien” son el peor y el mejor 5%.</p>`;
 }
 $("mios").addEventListener("click", () => {
   const c = registro.filter(cerrada); if (c.length < 20) return say(`Necesitás al menos 20 apuestas cerradas. Tenés ${c.length}.`);
-  const m = f => c.reduce((a, r) => a + f(r), 0) / c.length;
-  $("r1").value = Math.round(ajustes.banca).toLocaleString("es-AR"); $("r2").value = Math.round(m(r => r.monto)).toLocaleString("es-AR"); $("r4").value = dec(m(r => r.cuota)); $("r5").value = dec(m(r => r.resultado === "ganada" ? 100 : 0), 1); verRiesgo();
+  exacta = null; const m = f => c.reduce((a, r) => a + f(r), 0) / c.length;
+  $("r2").value = Math.round(m(r => r.monto)).toLocaleString("es-AR"); $("r4").value = dec(m(r => +r.cuota)); $("r5").value = Math.max(1, Math.min(95, Math.round(m(r => r.resultado === "ganada" ? 100 : 0)))); verRiesgo();
 });
 function verModelo() {
   const j = registro.filter(r => cerrada(r) && r.prob), n = j.length;
@@ -272,7 +283,8 @@ async function marcar(id, borrada, err) {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.ver) { ver = d.ver; verHistorial(); }
+  if (d.pon) { $("r2").value = (+d.pon).toLocaleString("es-AR"); verRiesgo(); }
+  else if (d.ver) { ver = d.ver; verHistorial(); }
   else if (d.fil) { fil = d.fil; cuantas = 15; verHistorial(); }
   else if (b.id === "masapp") { cuantasApp += 30; verHistorial(); }
   else if (d.per) { per = d.per; verPlata(); }
@@ -286,7 +298,7 @@ document.addEventListener("click", async e => {
   else if (d.rec) { if (await marcar(d.rec, null, "No se pudo recuperar.")) say("Recuperada."); }
   else if (b.id === "undo" && deshacer) { if (await marcar(deshacer, null, "No se pudo recuperar.")) say("Recuperada."); }
 });
-document.addEventListener("input", e => { const t = e.target; if (t.id === "c4") verCalc(); else if (/^e[12]$/.test(t.id)) verEjemplo(); else if (/^r[1-5]$/.test(t.id)) { clearTimeout(espera); espera = setTimeout(verRiesgo, 250); } });
+document.addEventListener("input", e => { const t = e.target; if (t.id === "c4") verCalc(); else if (/^e[12]$/.test(t.id)) verEjemplo(); else if (/^r[1-5]$/.test(t.id)) { if (t.id === "r5") exacta = null; clearTimeout(espera); espera = setTimeout(verRiesgo, 250); } });
 $("fset").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { user_id: uid, banca: entero($("a1").value), limite_semanal: entero($("a2").value) };
@@ -294,10 +306,10 @@ $("fset").addEventListener("submit", async e => {
   if (d) { ajustes = d[0] || v; verPlata(); say("Ajustes guardados."); }
 });
 function ruta() {
-  const v = ["hoy", "combinadas", "historial", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
+  const v = ["hoy", "combinadas", "calcular", "historial", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
   document.querySelectorAll(".view").forEach(x => x.hidden = x.id !== "v-" + v);
-  document.querySelectorAll("#tabs a").forEach(a => a.hash === "#" + (v === "aprender" ? "mas" : v) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  if (v === "plata") grafico(); if (v === "mas") verRiesgo(); scrollTo(0, 0);
+  document.querySelectorAll("#tabs a, .tuerca").forEach(a => a.hash === "#" + (v === "aprender" ? "mas" : v) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (v === "plata") grafico(); if (v === "calcular") verRiesgo(); scrollTo(0, 0);
 }
 addEventListener("hashchange", ruta);
 addEventListener("resize", () => { if (!$("v-plata").hidden) grafico(); verRiesgo(); });
