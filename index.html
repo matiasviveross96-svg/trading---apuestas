@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; manifest-src 'self'; connect-src https://lmqvpndbuakwimgcijmc.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2257d6">
+<title>Mis apuestas</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="estilo.css"></head><body>
+
+<section id="login" class="court" hidden>
+<svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="6" opacity=".2"><path d="M60 60H1140V740H60ZM60 150H1140M60 650H1140M330 150V650M870 150V650M330 400H870M600 20V780"/></g><circle cx="960" cy="235" r="78" fill="#e2f33c"/><path d="M894 194q70 38 46 118M1024 191q-62 24-50 120" fill="none" stroke="#fff" stroke-width="9"/></svg>
+<form id="flogin"><h1>Mis apuestas</h1><p>Entrá con tu usuario de weep.</p>
+<label for="lu">Usuario<input id="lu" type="text" autocomplete="username" autocapitalize="none" required></label>
+<label for="lp">Clave<input id="lp" type="password" autocomplete="current-password" required></label>
+<button class="go">Entrar</button><p id="lerr" role="alert"></p></form></section>
+
+<div id="app" hidden>
+<nav class="court"><div class="in"><b class="num">Mis apuestas</b><span class="tabs" id="tabs"><a href="#partidos">Partidos</a><a href="#plata">Mi plata</a><a href="#modelo">Modelo</a><a href="#ajustes">Ajustes</a></span></div></nav>
+<div id="msg" role="status" aria-live="polite"></div>
+
+<main>
+<div id="v-partidos" class="view">
+<header class="band court top"><svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="5" opacity=".18"><path d="M60 40H1140V360H60ZM330 90V310M870 90V310M330 200H870M60 90H1140M60 310H1140"/></g></svg><div class="in"><h1>Los más probables</h1><p>Probable no quiere decir que convenga: mirá el precio.</p><div class="three" id="three"></div></div></header>
+<section class="band"><div class="in"><h2>Partidos</h2><p>El porcentaje es la chance de que gane ese equipo o jugador. El precio es lo que ganarías o perderías en promedio cada $100.</p>
+<div class="bar" id="flt"></div><div class="grid" id="list"></div>
+<details id="dnew"><summary>Agregar un partido</summary><form id="fnew" class="form">
+<label for="n1">Favorito<input id="n1" type="text" maxlength="80" required></label><label for="n2">Rival<input id="n2" type="text" maxlength="80" required></label>
+<label for="n3">Deporte<select id="n3"><option>NBA</option><option>Tenis</option><option>Otro</option></select></label><label for="n4">Cuándo empieza<input id="n4" type="datetime-local" required></label>
+<label for="n5">Cuota del favorito<input id="n5" type="text" inputmode="decimal" required></label><label for="n6">Cuota del rival<input id="n6" type="text" inputmode="decimal" required></label>
+<label for="n7">Tu chance en % (opcional)<input id="n7" type="text" inputmode="decimal"></label><label for="n8">Nota, por ejemplo lesiones<input id="n8" type="text" maxlength="300"></label>
+<button class="go">Agregar</button></form></details></div></section>
+<section class="band tint"><div class="in"><h2>Tu apuesta de prueba</h2><p>Acá no se apuesta nada: ves las cuentas. Si la cuota cambió, corregila.</p>
+<div class="two"><div><div id="legs"></div><label for="stake">Cuánto pondrías (ARS)<input id="stake" type="text" inputmode="numeric" value="1000"></label></div><div class="res" id="res" aria-live="polite"></div></div></div></section>
+<section class="band"><div class="in"><h2>¿Conviene otra apuesta?</h2><p>Para puntos de un jugador, hándicap o cualquier otra que veas.</p>
+<form id="fcalc" class="form"><label for="c1">Qué apostás<input id="c1" type="text" maxlength="150" placeholder="Más de 24,5 puntos"></label><label for="c2">Tipo<select id="c2"><option>Jugador</option><option>Hándicap</option><option>Total</option><option>Ganador</option><option>Otro</option></select></label>
+<label for="c3">Deporte<select id="c3"><option>NBA</option><option>Tenis</option><option>Otro</option></select></label><label for="c4">Cuota<input id="c4" type="text" inputmode="decimal" value="1,88"></label>
+<label for="c5">Tu chance (%)<input id="c5" type="text" inputmode="decimal" value="55"></label><label for="c6">Monto (ARS)<input id="c6" type="text" inputmode="numeric" value="1000"></label>
+<p id="cr" class="wide strong" aria-live="polite"></p><button>Anotar en mi registro</button></form></div></section></div>
+
+<div id="v-plata" class="view" hidden><section class="band"><div class="in"><h1 id="ph">Tu banca</h1><div class="tot" id="tot"></div><div id="week"></div>
+<h2>Cómo viene tu banca</h2><div id="chart"></div>
+<div class="two"><div><h2>Por deporte</h2><div id="bysport"></div></div><div><h2>Por tipo de apuesta</h2><div id="bytype"></div></div></div></div></section>
+<section class="band tint"><div class="in"><h2>Todas tus apuestas</h2><p>Anotá también las perdidas: es la única forma de saber si de verdad ganás.</p><div id="log"></div></div></section></div>
+
+<div id="v-modelo" class="view" hidden><section class="band"><div class="in"><h1>¿Acierta el modelo?</h1><p>Compara lo que decían los porcentajes con lo que pasó. Marcá el resultado de cada partido en la lista.</p><div id="mod"></div></div></section></div>
+
+<div id="v-ajustes" class="view" hidden><section class="band"><div class="in"><h1>Ajustes</h1><form id="fset" class="form"><label for="a1">Banca inicial (ARS)<input id="a1" type="text" inputmode="numeric"></label><label for="a2">Límite para apostar por semana (ARS)<input id="a2" type="text" inputmode="numeric"></label><p class="wide">La banca es la plata que podés perder entera sin que te afecte. El límite cuenta de lunes a domingo.</p><button class="go">Guardar</button></form>
+<h2>Consejos</h2><ul class="tips"><li><b>De a una, no combinadas.</b> Cada partido que sumás agrega otra comisión de la casa.</li><li><b>Montos chicos.</b> 1% o 2% de tu banca por apuesta.</li><li><b>Nunca subas para recuperar.</b> Así se pierde mucho en un solo día.</li><li><b>Mirá las lesiones una hora antes.</b> Una baja cambia todo el partido.</li></ul>
+<p class="s">Los porcentajes son estimaciones y pueden fallar. Solo mayores de 18. Si apostar te preocupa, la casa tiene límites y autoexclusión en <a href="https://tucanwin.bet.ar/info-juego-responsable">Juego Responsable</a>.</p>
+<button id="out">Cerrar sesión</button></div></section></div>
+</main></div>
+<script src="supabase.js"></script><script src="app.js"></script></body></html>
