@@ -46,11 +46,12 @@ const Modelo = (() => {
         { k: "x", t: "¿Quién gana?", en: "Resultado final", tipo: "Ganador", o: [[g.a + " gana", p1], ["Empatan", px], [g.h + " gana", p2]] },
         { k: "dc", t: "¿Quién no pierde?", en: "Doble oportunidad", tipo: "Ganador", o: [[`${g.a} gana o empatan`, p1 + px], ["Gana cualquiera, no empatan", p1 + p2], [`${g.h} gana o empatan`, px + p2]] }];
       if (d.g) {
-        const m = goles(d.p, d.g, d.gl), dos = (k, x, p, est) => q.push({ k, l: x, est, t: `¿Hay ${Math.ceil(x)} goles o más?`, en: "Total", tipo: "Total", o: [[`${Math.ceil(x)} goles o más`, p, `Más de ${x}`], [`${Math.floor(x)} ${Math.floor(x) === 1 ? "gol" : "goles"} o menos`, 1 - p, `Menos de ${x}`]] });
-        d.gl && d.gl !== 2.5 ? dos("g", 2.5, m.mas(2.5), true) : dos("g", 2.5, d.g);
-        dos("ga", 1.5, m.mas(1.5), true); dos("gc", 3.5, m.mas(3.5), true);
-        const b = d.b ?? m.ambos;
-        q.push({ k: "b", t: "¿Los dos equipos hacen un gol?", en: "Ambos marcan", tipo: "Otro", est: !d.b, o: [["Los dos hacen un gol", b], ["Alguno se queda en cero", 1 - b]] });
+        // v = cuotas reales de ese mercado. Si no hay, se estima.
+        const m = goles(d.p, d.g, d.gl), V = d.v || {}, dos = (k, x, p, est) => q.push({ k, l: x, est, casas: est ? 0 : V[k] ? V.n : d.n, t: `¿Hay ${Math.ceil(x)} goles o más?`, en: "Total", tipo: "Total", o: [[`${Math.ceil(x)} goles o más`, p, `Más de ${x}`], [`${Math.floor(x)} ${Math.floor(x) === 1 ? "gol" : "goles"} o menos`, 1 - p, `Menos de ${x}`]] });
+        d.gl && d.gl !== 2.5 ? dos("g", 2.5, V.g ?? m.mas(2.5), !V.g) : dos("g", 2.5, d.g);
+        dos("ga", 1.5, V.ga ?? m.mas(1.5), !V.ga); dos("gc", 3.5, V.gc ?? (d.gl === 3.5 ? d.g : m.mas(3.5)), !V.gc && d.gl !== 3.5);
+        const b = V.b ?? d.b ?? m.ambos;
+        q.push({ k: "b", t: "¿Los dos equipos hacen un gol?", en: "Ambos marcan", tipo: "Otro", est: !V.b && !d.b, casas: V.b ? V.n : 0, o: [["Los dos hacen un gol", b], ["Alguno se queda en cero", 1 - b]] });
       }
       memo.set(d, q); return q;
     }
@@ -65,14 +66,14 @@ const Modelo = (() => {
     if (mejor > 1) return mejor >= minimo(p) ? { n: 2, c: "i", t: "Mirala", x: `Otra casa paga ${dec(mejor)}. Fijate si TucánWin llega a ${dec(minimo(p))}.` } : { n: 0, c: "", t: "Difícil", x: `La mejor casa que vimos paga ${dec(mejor)} y hace falta ${dec(minimo(p))}.` };
     return { n: 1, c: "", t: "", x: `Solo si paga ${dec(minimo(p))} o más.` };
   }
-  const opciones = g => preguntas(g).flatMap(q => q.o.map((o, i) => ({ g, q, k: q.k, i, txt: o[0], cod: o[2], p: o[1], c: num(g.tucan?.c?.[q.k + i]), mejor: q.mov ? null : g.datos.m?.[q.k + i] })));
+  const opciones = g => preguntas(g).flatMap(q => q.o.map((o, i) => ({ g, q, k: q.k, i, txt: o[0], cod: o[2], p: o[1], c: num(g.tucan?.c?.[q.k + i]), mejor: q.mov ? null : g.datos.m?.[q.k + i] ?? g.datos.v?.m?.[q.k + i], casas: q.est ? 0 : q.casas ?? g.datos.n ?? 1 })));
   // Combinadas: una apuesta por partido, porque dos del mismo partido no son independientes.
-  const ESTILOS = [{ id: "a", t: "Tranquilas", uno: "Tranquila", n: [2, 3], de: .45, a: .9 }, { id: "b", t: "Medias", uno: "Media", n: [2, 4], de: .18, a: .45 }, { id: "c", t: "Arriesgadas", uno: "Arriesgada", n: [3, 5], de: .05, a: .18 }, { id: "d", t: "Bombazos", uno: "Bombazo", n: [4, 7], de: .004, a: .05 }];
+  const ESTILOS = [{ id: "s", t: "Más seguras", uno: "Más segura", n: [1, 3], de: .64, a: .93, cada: .78 }, { id: "a", t: "Tranquilas", uno: "Tranquila", n: [2, 3], de: .45, a: .64 }, { id: "b", t: "Medias", uno: "Media", n: [2, 4], de: .18, a: .45 }, { id: "c", t: "Arriesgadas", uno: "Arriesgada", n: [3, 5], de: .05, a: .18 }, { id: "d", t: "Bombazos", uno: "Bombazo", n: [4, 7], de: .004, a: .05 }];
   const LARGO = 60 * 3600e3; // todos los partidos dentro de dos días y medio, para poder traer los resultados
   function combinadas(juegos, e, cant = 36) {
-    const nota = o => o.c > 1 ? o.p * o.c + .02 : o.mejor > 1 ? o.p * o.mejor : .955; // prefiere las que mejor pagan
+    const nota = o => o.c > 1 ? o.p * o.c + .02 : o.mejor > 1 ? o.p * o.mejor : o.casas ? .955 : .94; // prefiere las verificadas y las que mejor pagan
     const G = juegos.map(g => { // hasta 6 apuestas distintas por partido
-      const L = opciones(g).filter(o => o.p >= .33 && o.p <= .92).sort((x, y) => nota(y) - nota(x)), n = {};
+      const L = opciones(g).filter(o => o.p >= (e.cada ? .64 : .33) && o.p <= (e.cada ? .95 : .92)).sort((x, y) => nota(y) - nota(x)), n = {};
       return L.filter(o => (n[o.k] = (n[o.k] || 0) + 1) <= 2).slice(0, 6);
     }).filter(l => l.length);
     if (G.length < e.n[0]) return [];
@@ -80,9 +81,9 @@ const Modelo = (() => {
     const vistas = new Map();
     for (let v = 0; v < 15000; v++) {
       const n = Math.min(G.length, e.n[0] + azar(e.n[1] - e.n[0] + 1)), I = new Set(); while (I.size < n) I.add(azar(G.length));
-      const ls = [...I].map(i => G[i][azar(G[i].length)]), p = junta(ls); if (p < e.de || p >= e.a) continue;
+      const ls = [...I].map(i => G[i][azar(G[i].length)]), p = junta(ls); if (p < e.de || p >= e.a || (e.cada && n > 1 && ls.some(o => o.p < e.cada))) continue;
       const T = ls.map(o => +new Date(o.g.t)); if (Math.max(...T) - Math.min(...T) > LARGO) continue;
-      const k = ls.map(o => o.g.id + o.k + o.i).sort().join(); if (!vistas.has(k)) vistas.set(k, { ls, v: (e.id === "a" ? 1.25 : 1) * Math.log(p) - ls.reduce((a, o) => a + Math.log(o.p / nota(o)), 0) });
+      const k = ls.map(o => o.g.id + o.k + o.i).sort().join(); if (!vistas.has(k)) vistas.set(k, { ls, v: (e.id === "s" ? 1.1 : e.id === "a" ? 1.25 : 1) * Math.log(p) - ls.reduce((a, o) => a + Math.log(o.p / nota(o)), 0) });
     }
     // Va eligiendo la mejor, y castiga las que repiten apuestas ya mostradas para que haya variedad.
     const R = [...vistas.values()], uso = new Map(), out = [], id = o => o.g.id + o.k + o.i;

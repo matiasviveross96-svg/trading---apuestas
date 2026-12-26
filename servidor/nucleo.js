@@ -31,7 +31,20 @@ function masUsada(ls, preferida) {
   const n = new Map(); ls.forEach(l => n.set(l, (n.get(l) || 0) + 1));
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
-export function consenso(ev) {
+// Mercados que se piden partido por partido: goles con otras líneas y ambos marcan.
+export function verificado(ev) {
+  const de = k => (ev.bookmakers || []).map(b => b.markets.find(m => m.key === k)).filter(Boolean), v = { m: {}, n: 99 };
+  const suma = (k, filas) => { const j = juntar(filas); if (!j) return; v[k] = r4(j.p[0]); v.n = Math.min(v.n, j.n); j.mejor.forEach((c, i) => { if (c) v.m[k + i] = c; }); };
+  const alt = de("alternate_totals"); for (const [k, l] of [["ga", 1.5], ["g", 2.5], ["gc", 3.5]]) suma(k, alt.map(m => [precio(m, "Over", l) || 0, precio(m, "Under", l) || 0]));
+  suma("b", de("btts").map(m => [precio(m, "Yes") || 0, precio(m, "No") || 0]));
+  return v.n === 99 ? null : v;
+}
+// En vivo: solo cuentan los precios vistos hace menos de 4 minutos.
+export function enVivo(ev, ahora) {
+  const f = m => !m.last_update || ahora - +new Date(m.last_update) < 240e3;
+  return consenso({ ...ev, bookmakers: (ev.bookmakers || []).map(b => ({ ...b, markets: b.markets.filter(f) })) }, true);
+}
+export function consenso(ev, vivo) {
   const fut = ev.sport_key !== "basketball_nba", L = ev.home_team, V = ev.away_team;
   const de = k => (ev.bookmakers || []).map(b => b.markets.find(m => m.key === k)).filter(Boolean);
   const x = juntar(de("h2h").map(m => (fut ? [L, "Draw", V] : [L, V]).map(n => precio(m, n) || 0)));
@@ -40,11 +53,11 @@ export function consenso(ev) {
   pone("x", x);
   const tot = de("totals"), medio = l => Math.abs(l % 1) === .5;
   let ls = tot.map(m => m.outcomes[0]?.point).filter(l => Number.isFinite(l)); if (fut) ls = ls.filter(medio);
-  const tl = masUsada(ls, fut ? 2.5 : undefined);
+  const tl = masUsada(ls, fut && !vivo ? 2.5 : undefined);
   const t = tl === undefined ? null : juntar(tot.map(m => [precio(m, "Over", tl) || 0, precio(m, "Under", tl) || 0]));
   if (fut) {
     const d = { tipo: "fut", p: x.p.map(r4), n: x.n, m: mejor };
-    if (t) { d.g = r4(t.p[0]); d.gl = tl; if (tl === 2.5) pone("g", t); }
+    if (t) { d.g = r4(t.p[0]); d.gl = tl; if (tl === 2.5 || vivo) pone("g", t); }
     return d;
   }
   const sp = de("spreads"), hl = masUsada(sp.map(m => m.outcomes.find(o => o.name === L)?.point).filter(l => Number.isFinite(l)));
