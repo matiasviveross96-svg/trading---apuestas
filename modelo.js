@@ -72,8 +72,10 @@ const Modelo = (() => {
     const nota = o => o.c > 1 ? o.p * o.c + .001 : o.mejor > 1 ? o.p * o.mejor - .02 : .94; // prefiere las que mejor pagan
     const por = juegos.map(g => opciones(g).filter(o => o.p >= e.de && o.p <= e.a).sort((x, y) => nota(y) - nota(x) || y.p - x.p)[0]).filter(Boolean).sort((x, y) => nota(y) - nota(x));
     if (por.length < e.n) return null;
-    const s = giro * e.n % por.length;
-    return Array.from({ length: e.n }, (_, i) => por[(s + i) % por.length]).sort((x, y) => new Date(x.g.t) - new Date(y.g.t));
+    const s = giro % Math.max(1, Math.floor(por.length / e.n)) * e.n;
+    const ls = Array.from({ length: e.n }, (_, i) => por[(s + i) % por.length]).sort((x, y) => new Date(x.g.t) - new Date(y.g.t));
+    ls.va = giro % Math.max(1, Math.floor(por.length / e.n)) + 1; ls.de = Math.max(1, Math.floor(por.length / e.n));
+    return ls;
   }
   const junta = ls => ls.reduce((a, o) => a * o.p, 1);
   // Monto prudente: un cuarto de Kelly, tope 2% de la banca y lo que queda de la semana.

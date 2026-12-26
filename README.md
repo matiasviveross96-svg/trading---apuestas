@@ -13,7 +13,7 @@ Con la cuenta gratis de GitHub, Pages pide que el repositorio sea público. El c
 
 ## Dónde se guardan los datos
 
-En el proyecto weep de Supabase, en tablas propias: `apuestas_tablero` (partidos), `apuestas_registro` (tus apuestas), `apuestas_ajustes` (tu límite y la llave de datos) y `apuestas_partidos` (versión vieja). No están conectadas con las tablas de weep. Cada usuario ve solo lo suyo.
+En el proyecto weep de Supabase, en tablas propias: `apuestas_tablero` (partidos), `apuestas_registro` (tus apuestas), `apuestas_combinadas` (las que propone la app), `apuestas_ajustes` (tu límite y la llave de datos) y `apuestas_partidos` (versión vieja). No están conectadas con las tablas de weep. Cada usuario ve solo lo suyo.
 
 La clave `sb_publishable_...` de `app.js` es pública por diseño. Nunca pongas acá la clave `service_role` ni una `sb_secret_...`.
 
@@ -26,5 +26,5 @@ La función `apuestas-actualizar` de Supabase (copia del código en `servidor/`)
 Borra las apuestas guardadas y no toca weep. Borrá la función `apuestas-actualizar` en Edge Functions y, en el editor SQL de Supabase:
 
 ```sql
-drop table public.apuestas_tablero, public.apuestas_registro, public.apuestas_partidos, public.apuestas_ajustes;
+drop table public.apuestas_tablero, public.apuestas_combinadas, public.apuestas_registro, public.apuestas_partidos, public.apuestas_ajustes;
 ```

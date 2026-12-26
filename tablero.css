@@ -1,6 +1,6 @@
 .chips{display:flex;gap:8px;margin:0 0 26px}.chips.dos{margin:14px 0 0}.sep{margin-top:36px}.der{display:grid;justify-items:end;gap:2px;text-align:right}
 .ln{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 2px;font-weight:400;background:none;line-height:1.35}[data-z=rank]{margin:10px 0 14px}
-.tag{font-size:14px;border-radius:6px;padding:2px 8px;background:var(--line);white-space:nowrap}.tag:empty{display:none}.tag.v{background:#1c7a37;color:#fff}.tag.m{background:#ffd23f;color:#10162a}.tag.i{background:var(--court);color:#fff}.tag.r{background:#b8380f;color:#fff}
+.tag{font-size:14px;border-radius:6px;padding:2px 8px;background:var(--line);white-space:nowrap}.tag:empty{display:none}.tag.v{background:#1c7a37;color:#fff}.tag.m{background:#ffd23f;color:#282523}.tag.i{background:var(--ball);color:#282523}.tag.r{background:#b3261e;color:#fff}
 .games{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px}.games button{text-align:left;line-height:1.25;padding:10px 12px}.games span{display:block;font-weight:400;font-size:14px;margin-top:3px}
 [data-z=det]{scroll-margin-top:80px;max-width:760px}.q{margin-top:28px}.q>h3{font-size:19px}.q>p{margin:2px 0 8px}
 details.op{margin:0 0 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);scroll-margin-top:90px}.op.v,.cb.v{border-color:#1c7a37;box-shadow:0 0 0 1px #1c7a37}

@@ -1,6 +1,6 @@
 // Función "apuestas-actualizar". Trabaja siempre como el usuario que entró: solo ve y toca sus filas de apuestas_*.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { LIGAS, cierre, consenso } from "./nucleo.js";
+import { LIGAS, anotar, cierre, consenso } from "./nucleo.js";
 
 const API = "https://api.the-odds-api.com/v4/sports";
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -18,7 +18,7 @@ Deno.serve(async (req: Request) => {
   const uid = u.user.id, ahora = Date.now(), iso = (t: number) => new Date(t).toISOString().slice(0, 19) + "Z";
   try {
     const { forzar } = await req.json().catch(() => ({ forzar: false }));
-    const { data: aj, error: e0 } = await db.from("apuestas_ajustes").select("llave,ultima,ultimos_resultados,intento,creditos").eq("user_id", uid).maybeSingle();
+    const { data: aj, error: e0 } = await db.from("apuestas_ajustes").select("llave,ultima,ultimos_resultados,ultimas_combinadas,intento,creditos").eq("user_id", uid).maybeSingle();
     if (e0) throw e0;
     if (!aj?.llave) return sale({ estado: "sin_llave" });
     if (aj.intento && ahora - +new Date(aj.intento) < 60e3) return sale({ estado: "espera" });
@@ -29,7 +29,13 @@ Deno.serve(async (req: Request) => {
     if (e1) throw e1;
     const edadR = aj.ultimos_resultados ? ahora - +new Date(aj.ultimos_resultados) : Infinity;
     const tocaRes = !!pend?.length && edadR > (forzar ? 10 * 60e3 : 6 * HORA);
-    if (!tocaCuotas && !tocaRes) return sale({ estado: "al_dia", creditos: aj.creditos });
+    // Las combinadas que propuso la app se revisan cada dos días, para gastar menos consultas.
+    const { data: prop, error: e2 } = await db.from("apuestas_combinadas").select("id,patas,empieza").eq("resultado", "pendiente").lt("empieza", iso(ahora - 2 * HORA)).gt("empieza", iso(ahora - 4 * DIA));
+    if (e2) throw e2;
+    const edadC = aj.ultimas_combinadas ? ahora - +new Date(aj.ultimas_combinadas) : Infinity;
+    const viejas = !!prop?.some((p: any) => +new Date(p.empieza) < ahora - 30 * HORA); // si no, se pierde el resultado
+    const tocaProp = !!prop?.length && (aj.creditos ?? 500) > 30 && (forzar ? edadC > 6 * HORA : edadC > 44 * HORA || (viejas && edadC > 20 * HORA));
+    if (!tocaCuotas && !tocaRes && !tocaProp) return sale({ estado: "al_dia", creditos: aj.creditos });
     await db.from("apuestas_ajustes").update({ intento: new Date(ahora).toISOString() }).eq("user_id", uid);
 
     let creditos: number | null = aj.creditos;
@@ -43,8 +49,8 @@ Deno.serve(async (req: Request) => {
     };
     const fallas: string[] = [], cambios: Record<string, unknown> = {}; let partidos = 0, cerradas = 0, corte = "";
     try {
-      if (tocaRes) {
-        const deportes = [...new Set(pend!.flatMap(p => p.patas.map((q: any) => q.s)))].filter(s => s in LIGAS), finales = new Map<string, number[]>();
+      if (tocaRes || tocaProp) {
+        const deportes = [...new Set([...(tocaRes ? pend! : []), ...(tocaProp ? prop! : [])].flatMap(p => p.patas.filter((q: any) => !q.r).map((q: any) => q.s)))].filter(s => s in LIGAS), finales = new Map<string, number[]>();
         let bien = true;
         for (const s of deportes) try {
           for (const g of await pedir(`/${s}/scores/`, { daysFrom: "3" })) {
@@ -53,12 +59,15 @@ Deno.serve(async (req: Request) => {
             if (g.completed && f.every(x => x !== undefined && x !== null && x !== "")) finales.set(g.id, f.map(Number));
           }
         } catch (e) { if (e instanceof Corte) throw e; bien = false; fallas.push("resultados de " + LIGAS[s as keyof typeof LIGAS]); }
-        for (const p of pend!) {
-          const r = cierre(p.patas, finales); if (!r) continue;
-          const { error } = await db.from("apuestas_registro").update({ resultado: r, cerrada: new Date().toISOString(), automatica: true }).eq("id", p.id).eq("resultado", "pendiente");
-          if (!error) cerradas++;
+        for (const [tabla, lista] of [["apuestas_registro", pend!], ["apuestas_combinadas", prop!]] as const) for (const p of lista) {
+          const patas = anotar(p.patas, finales), r = cierre(patas);
+          if (!r && JSON.stringify(patas) === JSON.stringify(p.patas)) continue;
+          const mia = tabla === "apuestas_registro";
+          const { error } = await db.from(tabla).update({ patas, ...(r ? { resultado: r, cerrada: new Date().toISOString(), ...(mia ? { automatica: true } : {}) } : {}) }).eq("id", p.id).eq("resultado", "pendiente");
+          if (!error && r && mia) cerradas++;
         }
-        if (bien) cambios.ultimos_resultados = new Date().toISOString();
+        if (bien && tocaProp) cambios.ultimas_combinadas = new Date().toISOString();
+        if (bien && tocaRes) cambios.ultimos_resultados = new Date().toISOString();
       }
       if (tocaCuotas) {
         const activos = new Set((await pedir("/")).filter((s: any) => s.active).map((s: any) => s.key)); // no gasta créditos

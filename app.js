@@ -15,7 +15,7 @@ const dec = (n, d = 2) => Number(n).toFixed(d).replace(".", ",");
 const cerrada = r => r.resultado === "ganada" || r.resultado === "perdida";
 const gan = r => r.resultado === "ganada" ? r.monto * (r.cuota - 1) : r.resultado === "perdida" ? -r.monto : 0;
 
-let registro = [], borradas = [], ajustes = { banca: 100000, limite_semanal: 10000 }, per = "todo", cuantas = 15, ocupado = false, leido = 0;
+let registro = [], borradas = [], propias = [], ver = "mias", fil = "todas", cuantasApp = 12, ajustes = { banca: 100000, limite_semanal: 10000 }, per = "todo", cuantas = 15, ocupado = false, leido = 0;
 let uid = null, deshacer = null, timer, espera;
 
 function say(t, undo) {
@@ -33,24 +33,38 @@ async function entrar(session) {
   if (id === uid && id) return;
   uid = id;
   $("login").hidden = !!uid; $("app").hidden = !uid;
-  if (!uid) { registro = []; borradas = []; T.cargar([]); return; }
+  if (!uid) { registro = []; borradas = []; propias = []; T.cargar([]); return; }
   ruta(); await cargar(); actualizar(false);
 }
 const AJ = "banca,limite_semanal,conectado,ultima,creditos";
 async function cargar() {
-  const [p, r, a] = await Promise.all([
+  const [p, r, a, k] = await Promise.all([
     db(sb.from("apuestas_tablero").select("id,ext,deporte,liga,local,visita,empieza,nota,datos,tucan,actualizado").gte("empieza", new Date().toISOString()).order("empieza").limit(500), "No se pudieron leer los partidos."),
     db(sb.from("apuestas_registro").select("*").order("creada", { ascending: false }).limit(1000), "No se pudo leer tu registro."),
-    db(sb.from("apuestas_ajustes").select(AJ), "No se pudieron leer tus ajustes.")
+    db(sb.from("apuestas_ajustes").select(AJ), "No se pudieron leer tus ajustes."),
+    db(sb.from("apuestas_combinadas").select("*").order("dia", { ascending: false }).order("estilo").limit(1000), "No se pudieron leer las combinadas de la app.")
   ]);
   leido = Date.now();
   if (r) { registro = r.filter(x => !x.borrada); borradas = r.filter(x => x.borrada); }
   if (a && a[0]) ajustes = a[0];
+  if (k) { propias = k; T.fijar(k.filter(x => x.dia === hoyAR())); }
   // Lo que pagaba TucánWin hace más de 12 horas ya no sirve para decidir.
   if (p) T.cargar(p.map(x => ({ id: x.id, ext: x.ext, deporte: x.deporte, liga: x.liga, a: x.local, h: x.visita, t: x.empieza, nota: x.nota, datos: x.datos, tucan: Date.now() - new Date(x.tucan?.at || x.actualizado) < 432e5 ? x.tucan : {} })));
   $("a1").value = Math.round(ajustes.banca).toLocaleString("es-AR"); $("a2").value = Math.round(ajustes.limite_semanal).toLocaleString("es-AR");
   verConexion(); todo();
+  if (p && k) await guardarPropuestas();
 }
+const hoyAR = () => new Date().toLocaleDateString("sv", { timeZone: "America/Argentina/Buenos_Aires" });
+// Cada día se guardan las tres combinadas que propone la app, las juegues o no, para ver después si acertó.
+async function guardarPropuestas() {
+  const dia = hoyAR(), u = ajustes.ultima && new Date(ajustes.ultima).toLocaleDateString("sv", { timeZone: "America/Argentina/Buenos_Aires" });
+  if (u !== dia) return; // con datos de ayer no se propone nada
+  const nuevas = T.propuestas().filter(x => !propias.some(y => y.dia === dia && y.estilo === x.estilo)).map(x => ({ user_id: uid, dia, ...x }));
+  if (!nuevas.length) return;
+  const d = await db(sb.from("apuestas_combinadas").upsert(nuevas, { onConflict: "user_id,dia,estilo", ignoreDuplicates: true }).select(), "No se pudieron guardar las combinadas de hoy.");
+  if (d) { propias = [...d, ...propias]; T.fijar(propias.filter(x => x.dia === dia)); T.combi(); verHistorial(); }
+}
+
 function verConexion() {
   const u = ajustes.ultima && new Date(ajustes.ultima), hoy = u && u.toDateString() === new Date().toDateString(), hora = u && u.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
   $("falta").hidden = !!ajustes.conectado; $("actu").hidden = !ajustes.conectado; $("dllave").open = !ajustes.conectado;
@@ -128,7 +142,7 @@ async function anotar(r, b) {
   b.disabled = true;
   const d = await db(sb.from("apuestas_registro").insert(r).select(), "No se pudo guardar. Probá de nuevo.");
   b.disabled = false;
-  if (d) { if (b.dataset.ok) b.textContent = b.dataset.txt; delete b.dataset.ok; registro.unshift(...d); verPlata(); say("Anotada. La ves en Mi plata."); }
+  if (d) { if (b.dataset.ok) b.textContent = b.dataset.txt; delete b.dataset.ok; registro.unshift(...d); verPlata(); say("Anotada. La ves en Historial."); }
   return !!d;
 }
 function barras(campo, valores) {
@@ -157,13 +171,36 @@ function verPlata() {
   const s = semana(), L = +ajustes.limite_semanal;
   $("week").innerHTML = `<b>Esta semana apostaste ${money(s)} de ${money(L)}</b>${s >= L ? ` <b class="a">Llegaste a tu límite.</b>` : ""}<div class="tr ${s >= L ? "over" : ""}"><i style="width:${Math.min(100, L ? s / L * 100 : 100)}%"></i></div>`;
   $("bysport").innerHTML = barras("deporte", ["NBA", "Fútbol", "Tenis", "Otro"]); $("bytype").innerHTML = barras("tipo", ["Ganador", "Hándicap", "Total", "Jugador", "Combinada", "Otro"]);
-  const orden = [...registro].sort((a, b) => (b.resultado === "pendiente") - (a.resultado === "pendiente"));
-  const NOM = { ganada: "Ganada", perdida: "Perdida", anulada: "Anulada", pendiente: "Pendiente" };
-  $("log").innerHTML = orden.slice(0, cuantas).map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${new Date(r.creada).toLocaleDateString("es-AR")}. ${esc(r.tipo)}, cuota ${dec(r.cuota)}, ${money(r.monto)}${r.prob ? `, sale ${Modelo.de100(r.prob)} de cada 100` : ""}</span><br><span class="est ${r.resultado}">${NOM[r.resultado]}${cerrada(r) ? ` ${gan(r) > 0 ? "+" : ""}${money(gan(r))}` : ""}</span>${r.automatica ? `<span class="s"> (cerrada sola)</span>` : ""}${r.patas?.length > 1 ? `<ul>${r.patas.map(p => `<li>${esc(p.t)}</li>`).join("")}</ul>` : ""}</div><div class="acts">${[["ganada", "Gané"], ["perdida", "Perdí"], ["anulada", "Anulada"]].map(([v, l]) => `<button data-b="${r.id}" data-r="${v}" aria-pressed="${r.resultado === v}">${l}</button>`).join("")}<button data-del="${r.id}">Borrar</button></div></div>`).join("") || "<p>Todavía no anotaste ninguna.</p>";
-  $("vermas").hidden = orden.length <= cuantas;
-  $("dbor").hidden = !borradas.length; $("borr").innerHTML = borradas.map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${new Date(r.creada).toLocaleDateString("es-AR")}, ${money(r.monto)}</span></div><button data-rec="${r.id}">Recuperar</button></div>`).join("");
+  verHistorial();
   verMeses(); verLecturas(); T.plan();
   if (!$("v-plata").hidden) grafico();
+}
+const NOM = { ganada: "Ganada", perdida: "Perdida", anulada: "Anulada", pendiente: "Pendiente" }, EST = { a: "La tranquila", b: "La del medio", c: "La arriesgada" };
+const fecha = d => new Date(d).toLocaleDateString("es-AR", { day: "numeric", month: "numeric" });
+const cifras = l => l.map(([a, b, c]) => `<div><span class="num ${c || ""}">${a}</span>${b}</div>`).join("");
+// Cada partido de la apuesta, con cómo salió y el marcador.
+const partes = P => `<ul class="partes">${P.map(p => `<li class="${p.r || ""}"><b aria-hidden="true">${{ g: "✓", p: "✕", a: "=" }[p.r] || "·"}</b><span>${esc(p.t)}${p.f ? `, terminó ${esc(p.f)}` : ""}</span></li>`).join("")}</ul>`;
+const misma = (a, b) => { const k = l => l.map(p => p.ext + p.k + p.i + (p.l ?? "")).sort().join(); return !!a && !!b && a.length === b.length && k(a) === k(b); };
+// Pago aproximado: lo justo menos un 5% de comisión por partido.
+const cuotaAprox = x => Math.max(1.01, .95 ** x.patas.length / x.prob);
+function verHistorial() {
+  document.querySelectorAll("[data-ver]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ver === ver));
+  document.querySelectorAll("[data-fil]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fil === fil));
+  $("h-mias").hidden = ver !== "mias"; $("h-app").hidden = ver !== "app";
+  const c = registro.filter(cerrada), g = suma(c, gan), pend = registro.filter(r => r.resultado === "pendiente"), gd = c.filter(r => r.resultado === "ganada").length;
+  $("hm").innerHTML = cifras([[registro.length, "jugaste"], [`${gd} y ${c.length - gd}`, "ganadas y perdidas"], [(g > 0 ? "+" : "") + money(g), "ganancia o pérdida", g < 0 ? "a" : g > 0 ? "bien" : ""]]);
+  const L = registro.filter(r => fil === "todas" || r.resultado === fil).sort((a, b) => (b.resultado === "pendiente") - (a.resultado === "pendiente"));
+  $("log").innerHTML = L.slice(0, cuantas).map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${fecha(r.creada)}. ${esc(r.tipo)}, cuota ${dec(r.cuota)}, pusiste ${money(r.monto)}${r.prob ? `, sale ${Modelo.de100(r.prob)} de cada 100` : ""}</span><br><span class="est ${r.resultado}">${NOM[r.resultado]}${cerrada(r) ? ` ${gan(r) > 0 ? "+" : ""}${money(gan(r))}` : r.resultado === "pendiente" ? `, si sale ganás ${money(r.monto * (r.cuota - 1))}` : ""}</span>${r.automatica ? `<span class="s"> (cerrada sola)</span>` : ""}${r.patas && (r.patas.length > 1 || r.patas[0].f) ? partes(r.patas) : ""}</div><div class="acts">${[["ganada", "Gané"], ["perdida", "Perdí"], ["anulada", "Anulada"]].map(([v, l]) => `<button data-b="${r.id}" data-r="${v}" aria-pressed="${r.resultado === v}">${l}</button>`).join("")}<button data-del="${r.id}">Borrar</button></div></div>`).join("") || `<p>${registro.length ? "No hay ninguna en este grupo." : "Todavía no anotaste ninguna. En Hoy o en Combinadas, escribí cuánto paga y cuánto ponés, y tocá “La jugué”."}</p>`;
+  $("vermas").hidden = L.length <= cuantas;
+  $("dbor").hidden = !borradas.length; $("borr").innerHTML = borradas.map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${fecha(r.creada)}, ${money(r.monto)}</span></div><button data-rec="${r.id}">Recuperar</button></div>`).join("");
+
+  const P = propias, pc = P.filter(cerrada), ok = pc.filter(x => x.resultado === "ganada").length, esp = suma(pc, x => +x.prob), jug = P.filter(x => registro.some(r => misma(r.patas, x.patas)));
+  $("ha").innerHTML = cifras([[P.length, "armó la app"], [pc.length ? `${ok} de ${pc.length}` : "–", "salieron"], [jug.length, "jugaste vos"]]);
+  const sup = suma(pc, x => x.resultado === "ganada" ? 1000 * (cuotaAprox(x) - 1) : -1000);
+  $("hap").innerHTML = !P.length ? "Desde hoy la app guarda las tres combinadas de cada día, las juegues o no. Así vemos cuáles salen." : !pc.length ? "Todavía no terminó ninguna. Cuando haya resultados vas a ver cuáles salieron." : `Esperábamos que salieran ${dec(esp, 1)}. Si hubieras puesto $1.000 en cada una, ${sup < 0 ? "perdías" : "ganabas"} unos <b>${money(Math.abs(sup))}</b>. Es aproximado: no sabemos cuánto pagaba TucánWin.${pc.length < 100 ? " Son pocas para sacar una conclusión." : ""}`;
+  $("haest").innerHTML = pc.length ? `<table class="meses"><thead><tr><th>Combinada</th><th>Salieron</th><th>Esperadas</th></tr></thead><tbody>${Object.keys(EST).map(e => [e, pc.filter(x => x.estilo === e)]).filter(x => x[1].length).map(([e, l]) => `<tr><td>${EST[e]}</td><td>${l.filter(x => x.resultado === "ganada").length} de ${l.length}</td><td>${dec(suma(l, x => +x.prob), 1)}</td></tr>`).join("")}</tbody></table>` : "";
+  $("halog").innerHTML = P.slice(0, cuantasApp).map(x => { const si = jug.includes(x), nom = { ganada: "Salió", perdida: "No salió", anulada: "Anulada", pendiente: "Pendiente" }[x.resultado]; return `<div class="row uno"><div><b>${EST[x.estilo]}</b> <span class="tag ${si ? "i" : ""}">${si ? "La jugaste" : "No la jugaste"}</span><br><span class="s">${fecha(x.dia + "T12:00:00")}. Sale ${Modelo.de100(x.prob)} de cada 100</span><br><span class="est ${x.resultado}">${nom}</span>${partes(x.patas)}</div></div>`; }).join("") || "<p>Todavía no hay ninguna guardada.</p>";
+  $("masapp").hidden = P.length <= cuantasApp;
 }
 function verMeses() {
   const m = new Map(); registro.filter(cerrada).forEach(r => { const d = new Date(r.creada), k = d.toLocaleDateString("es-AR", { month: "short", year: "numeric" }); m.set(k, [...(m.get(k) || []), r]); });
@@ -235,7 +272,10 @@ async function marcar(id, borrada, err) {
 /* ---------- eventos ---------- */
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.per) { per = d.per; verPlata(); }
+  if (d.ver) { ver = d.ver; verHistorial(); }
+  else if (d.fil) { fil = d.fil; cuantas = 15; verHistorial(); }
+  else if (b.id === "masapp") { cuantasApp += 30; verHistorial(); }
+  else if (d.per) { per = d.per; verPlata(); }
   else if (b.id === "vermas") { cuantas += 30; verPlata(); }
   else if (d.ej) { const [g, c] = d.ej.split(","); $("e1").value = g; $("e2").value = c; verEjemplo(); }
   else if (d.b) {
@@ -254,9 +294,9 @@ $("fset").addEventListener("submit", async e => {
   if (d) { ajustes = d[0] || v; verPlata(); say("Ajustes guardados."); }
 });
 function ruta() {
-  const v = ["hoy", "combinadas", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
+  const v = ["hoy", "combinadas", "historial", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
   document.querySelectorAll(".view").forEach(x => x.hidden = x.id !== "v-" + v);
-  document.querySelectorAll("#tabs a").forEach(a => a.hash === "#" + v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  document.querySelectorAll("#tabs a").forEach(a => a.hash === "#" + (v === "aprender" ? "mas" : v) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (v === "plata") grafico(); if (v === "mas") verRiesgo(); scrollTo(0, 0);
 }
 addEventListener("hashchange", ruta);

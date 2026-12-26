@@ -66,8 +66,12 @@ export function parte(q, [l, v]) {
   if (["g", "ga", "gc", "to"].includes(q.k)) return signo(l + v - q.l, q.i);
   return null;
 }
-export function cierre(patas, finales) {
-  const r = patas.map(q => finales.has(q.ext) ? parte(q, finales.get(q.ext)) : null);
+// Anota en cada parte cómo salió y el marcador. Lo ya anotado se conserva.
+export function anotar(patas, finales) {
+  return patas.map(q => { const f = !q.r && finales.get(q.ext), r = f && parte(q, f); return r ? { ...q, r, f: f.join("-") } : q; });
+}
+export function cierre(patas) {
+  const r = patas.map(q => q.r || null);
   if (r.includes("p")) return "perdida";
   if (r.includes(null)) return null;
   if (r.every(x => x === "a")) return "anulada";
