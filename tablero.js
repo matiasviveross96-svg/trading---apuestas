@@ -4,7 +4,7 @@ const Tablero = (() => {
   const { num, dec, lin, minimo, de100, preguntas, veredicto, opciones, junta, monto } = Modelo, CERCA = "Hoy y mañana";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";"), ent = s => parseInt(String(s ?? "").replace(/\D/g, ""), 10) || 0, plata = n => "$" + Math.round(n).toLocaleString("es-AR");
   function crear(tab, com, { resumen, guardar, jugar, plan }) {
-    let J = [], S = { liga: CERCA, id: null, orden: "conv", todas: false }, M = {}, giro = {}, fijas = [], CC = {}, CM = {};
+    let J = [], S = { liga: CERCA, id: null, orden: "conv", todas: false }, M = {}, fijas = [], CC = {}, CM = {};
     let mia = []; try { mia = JSON.parse(localStorage.getItem("mis-apuestas-combi")) || []; } catch { }
     const guardaMia = () => { try { localStorage.setItem("mis-apuestas-combi", JSON.stringify(mia)); } catch { } };
     const cta = g => (g.tucan.c ||= {}), linea = g => (g.tucan.l ||= {}), empezo = g => new Date(g.t) < new Date();
@@ -32,8 +32,8 @@ const Tablero = (() => {
       const L = S.orden === "prob" ? R.filter(o => o.p < .97).sort((a, b) => b.p - a.p) : R.filter(o => o.e).sort((a, b) => b.v.n - a.v.n || b.e - a.e);
       Z("exp").textContent = S.orden === "prob" ? "Que sea probable no alcanza: conviene solo si paga lo que dice “desde” o más." : L.length ? "Primero las que tienen mejor precio. Tocá una para ver el partido." : "Todavía no hay cuotas para comparar en estos partidos. Probá con las más probables.";
       tab.querySelectorAll("[data-orden]").forEach(b => b.setAttribute("aria-pressed", b.dataset.orden === S.orden));
-      Z("rank").innerHTML = L.slice(0, S.todas ? 60 : 6).map(o => `<button class="ln" data-g="${o.g.id}" data-abrir="${o.k + o.i}"><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}. Sale ${de100(o.p)} de cada 100</span></span><span class="der">${o.v.t ? `<b class="tag ${o.v.c}">${o.v.t}</b>` : ""}<span class="s">desde ${dec(minimo(o.p))}</span></span></button>`).join("");
-      const b = tab.querySelector("[data-mas]"); b.hidden = L.length <= 6; b.textContent = S.todas ? "Ver menos" : "Ver más";
+      Z("rank").innerHTML = L.slice(0, S.todas ? 80 : 10).map(o => `<button class="ln" data-g="${o.g.id}" data-abrir="${o.k + o.i}"><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}. Sale ${de100(o.p)} de cada 100</span></span><span class="der">${o.v.t ? `<b class="tag ${o.v.c}">${o.v.t}</b>` : ""}<span class="s">desde ${dec(minimo(o.p))}</span></span></button>`).join("");
+      const b = tab.querySelector("[data-mas]"); b.hidden = L.length <= 10; b.textContent = S.todas ? "Ver menos" : "Ver más";
     }
     function pintaListas() {
       const ligas = [...new Set(vivos().map(g => g.liga))]; if (S.liga !== CERCA && !ligas.includes(S.liga)) S.liga = CERCA;
@@ -59,18 +59,33 @@ const Tablero = (() => {
     }
 
     /* ---------- combinadas ---------- */
-    const paraCombi = () => { const c = cerca(); return c.length >= 4 ? c : vivos().slice(0, 25); };
+    let F = { e: "a", dep: "", dia: "2" }, ver = 9, memo = {}; const abiertas = new Set();
+    const hoyFin = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d; };
+    const paraCombi = (dep = "", dia = "2") => vivos().filter(g => (!dep || (g.datos.tipo === "nba") === (dep === "nba")) && (dia === "7" || new Date(g.t) < (dia === "1" ? hoyFin() : pasado()))).slice(0, 30);
     const patasMia = () => mia.map(x => { const g = vivos().find(g => g.id === x.id); return g && opciones(g).find(o => o.k + o.i === x.k); }).filter(Boolean);
-    // La primera opción es la que quedó guardada hoy, aunque después cambien los precios.
-    const guardada = id => { const f = fijas.find(x => x.estilo === id); if (!f) return null; const V = vivos(), ls = f.patas.map(q => { const g = V.find(g => g.ext === q.ext); return g && opciones(g).find(o => o.k === q.k && o.i === q.i && o.q.l === q.l); }); return ls.every(Boolean) ? ls : null; };
-    const deCombi = id => { if (id === "mia") return patasMia(); const n = giro[id] || 0, ls = Modelo.combinada(paraCombi(), Modelo.ESTILOS.find(e => e.id === id), n); if (ls && ls.va > 1) return ls; const f = guardada(id); if (f && ls) { f.va = 1; f.de = ls.de; } return f || ls; };
-    const claveC = (id, ls) => id + ls.map(o => o.g.id + o.k + o.i + (o.q.l ?? "")).join();
-    function tarjeta(id, titulo, ls) {
-      if (!ls || !ls.length) return `<div class="cb"><h3>${titulo}</h3><p>${id === "mia" ? "Está vacía. En Hoy, abrí una apuesta y tocá “Sumar a combinada”." : "No hay partidos suficientes para armarla."}</p></div>`;
-      const p = junta(ls), k = claveC(id, ls), c = num(CC[k]), [v, t] = aviso(p, c), lista = ls.length > 1;
-      return `<div class="cb ${v.c}" data-cb="${id}"><h3>${titulo}</h3><p class="s">Sale ${de100(p)} de cada 100 veces${ls.de > 1 ? `. Opción ${ls.va} de ${ls.de}` : ""}</p>${id === "a" ? `<p><b class="tag i">Mi preferida: la que más chances tiene</b></p>` : ""}<ul>${ls.map(o => `<li><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}, ${cuando(o.g)}. ${esc(o.cod ? `${o.q.en}: ${o.cod}` : o.q.en)}</span></span><span class="der"><b>${de100(o.p)}%</b>${id === "mia" ? `<button data-sacar="${o.g.id}" aria-label="Sacar ${esc(o.txt)}">✕</button>` : ""}</span></li>`).join("")}</ul>${lista ? `<div class="min"><span class="s">Conviene si<br>paga desde</span><span class="num">${dec(minimo(p))}</span></div><p class="luz" aria-live="polite">${c > 1 ? `${v.t}. ${t}` : ""}</p><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-cc="${esc(k)}" value="${esc(CC[k])}" placeholder="${dec(minimo(p))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-cm="${esc(k)}" value="${esc(CM[k])}" placeholder="$"></label></div><div class="bot"><button class="go" data-cjug="${id}">La jugué</button>${id === "mia" ? `<button data-vaciar="1">Vaciar</button>` : ls.de > 1 ? `<button data-giro="${id}">Mostrame otra</button>` : ""}</div>` : `<p>Sumá otra de un partido distinto.</p>`}</div>`;
+    const claveC = ls => ls.map(o => o.g.id + o.k + o.i + (o.q.l ?? "")).sort().join();
+    const resuelve = f => { const V = vivos(), ls = f.patas.map(q => { const g = V.find(g => g.ext === q.ext); return g && opciones(g).find(o => o.k === q.k && o.i === q.i && o.q.l === q.l); }); return ls.every(Boolean) ? ls : null; };
+    // Arriba van las que quedaron guardadas hoy en Historial; después, el resto.
+    function lista() {
+      const k = F.e + F.dep + F.dia; if (memo[k]) return memo[k];
+      const fij = F.dep || F.dia !== "2" ? [] : fijas.filter(x => x.estilo[0] === F.e).map(resuelve).filter(Boolean), ya = new Set(fij.map(claveC));
+      const resto = Modelo.combinadas(paraCombi(F.dep, F.dia), Modelo.ESTILOS.find(e => e.id === F.e)).filter(l => !ya.has(claveC(l)));
+      fij.forEach(l => l.fija = true); return memo[k] = [...fij, ...resto];
     }
-    function pintaCombi() { com.innerHTML = Modelo.ESTILOS.map(e => tarjeta(e.id, e.t, deCombi(e.id))).join("") + tarjeta("mia", "La tuya", patasMia()); }
+    function tarjeta(ls, esMia) {
+      const p = junta(ls), k = claveC(ls), c = num(CC[k]), [v, t] = aviso(p, c), va = ls.length > 1;
+      return `<div class="cb ${v.c}" data-k="${esc(k)}">${esMia ? "<h2>La tuya</h2>" : ""}<ul>${ls.map(o => `<li><span><b>${esc(o.txt)}</b><br><span class="s">${esc(o.g.a)} - ${esc(o.g.h)}<br>${cuando(o.g)}. ${esc(o.cod ? `${o.q.en}: ${o.cod}` : o.q.en)}</span></span><span class="der"><b>${de100(o.p)}%</b>${esMia ? `<button data-sacar="${o.g.id}" aria-label="Sacar ${esc(o.txt)}">✕</button>` : ""}</span></li>`).join("")}</ul>${va ? `<div class="datos"><div><span class="num">${de100(p)} de 100</span><span class="s">veces sale</span></div><div><span class="num">${dec(minimo(p))}</span><span class="s">conviene desde</span></div></div><details${esMia || abiertas.has(k) ? " open" : ""}><summary>${ls.fija ? "Jugarla (guardada en Historial)" : "Jugarla"}</summary><div class="cu"><div class="jug"><label>Paga TucánWin<input type="text" inputmode="decimal" data-cc="1" value="${esc(CC[k])}" placeholder="${dec(minimo(p))}"></label><label>Cuánto ponés<input type="text" inputmode="numeric" data-cm="1" value="${esc(CM[k])}" placeholder="$"></label></div><p class="luz" aria-live="polite">${c > 1 ? `${v.t}. ${t}` : ""}</p><div class="bot"><button class="go" data-cjug="1">La jugué</button>${esMia ? `<button data-vaciar="1">Vaciar</button>` : ""}</div></div></details>` : "<p>Sumá otra de un partido distinto.</p>"}</div>`;
+    }
+    com.innerHTML = `<div id="mia"></div><div class="filtros"><div class="chips">${Modelo.ESTILOS.map(e => `<button data-fe="${e.id}">${e.t}</button>`).join("")}</div><div class="chips"><button data-fdia="1">Hoy</button><button data-fdia="2">Hoy y mañana</button><button data-fdia="7">Próximos días</button></div><div class="chips"><button data-fdep="">Todo</button><button data-fdep="fut">Fútbol</button><button data-fdep="nba">NBA</button></div></div><p id="cuenta"></p><div class="lote"></div><button data-otras="1">Ver más combinadas</button><p class="s" style="margin-top:20px">¿Querés armar la tuya? En Hoy, abrí una apuesta y tocá “Sumar a combinada”.</p>`;
+    function pintaLote() {
+      const L = lista(), e = Modelo.ESTILOS.find(e => e.id === F.e);
+      com.querySelectorAll("[data-fe],[data-fdia],[data-fdep]").forEach(b => { const d = b.dataset; b.setAttribute("aria-pressed", "fe" in d ? d.fe === F.e : "fdia" in d ? d.fdia === F.dia : d.fdep === F.dep); });
+      com.querySelector("#cuenta").textContent = L.length ? `${L.length} para elegir. Salen entre ${de100(Math.min(...L.map(junta)))} y ${de100(Math.max(...L.map(junta)))} de cada 100 veces.${e.id === "a" ? "" : " Pagan más porque se pierden más seguido."}` : "No hay partidos suficientes con estos filtros. Probá con más días o con otro deporte.";
+      com.querySelector(".lote").innerHTML = L.slice(0, ver).map(l => tarjeta(l)).join(""); com.querySelector("[data-otras]").hidden = L.length <= ver;
+    }
+    const pintaMia = () => { const l = patasMia(); com.querySelector("#mia").innerHTML = l.length ? tarjeta(l, true) : ""; };
+    const pintaCombi = () => { memo = {}; pintaMia(); pintaLote(); };
+    const deTarjeta = el => { const k = el.closest(".cb").dataset.k; return el.closest("#mia") ? patasMia() : lista().find(l => claveC(l) === k); };
     const todo = () => { pintaListas(); pintaResumen(); pintaRank(); pintaDetalle(); pintaCombi(); };
     // Lo que se guarda de cada parte, para poder cerrar la apuesta sola cuando termina el partido.
     const pata = o => ({ ext: o.g.ext, s: o.g.deporte, d: o.g.datos.tipo, k: o.k, i: o.i, ...(o.q.l === undefined ? {} : { l: o.q.l }), t: `${o.txt} (${o.g.a} - ${o.g.h})`, p: +o.p.toFixed(4) });
@@ -99,19 +114,21 @@ const Tablero = (() => {
     tab.addEventListener("change", e => { const d = e.target.dataset; if (d.c || d.l) { const g = actual(); g.tucan.at = new Date().toISOString(); guardar(g); pintaCombi(); } });
     com.addEventListener("click", async e => {
       const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-      if (d.giro) { giro[d.giro] = (giro[d.giro] || 0) + 1; pintaCombi(); com.querySelector(`[data-giro="${d.giro}"]`)?.focus({ preventScroll: true }); }
-      else if (d.sacar || d.vaciar) { mia = d.vaciar ? [] : mia.filter(x => x.id !== d.sacar); guardaMia(); pintaCombi(); pintaDetalle(); }
+      if (d.fe || d.fdia || "fdep" in d) { if (d.fe) F.e = d.fe; else if (d.fdia) F.dia = d.fdia; else F.dep = d.fdep; ver = 9; pintaLote(); }
+      else if (d.otras) { ver += 9; pintaLote(); }
+      else if (d.sacar || d.vaciar) { mia = d.vaciar ? [] : mia.filter(x => x.id !== d.sacar); guardaMia(); pintaMia(); pintaDetalle(); }
       else if (d.cjug) {
-        const ls = deCombi(d.cjug), k = claveC(d.cjug, ls), c = num(CC[k]), m = ent(CM[k]);
-        if (!(c > 1 && m > 0)) { b.closest(".cb").querySelector(".luz").textContent = "Escribí cuánto paga y cuánto ponés."; return; }
-        if (await jugar(apuesta(ls, c, m), b)) { delete CM[k]; pintaCombi(); }
+        const ls = deTarjeta(b), k = claveC(ls), c = num(CC[k]), m = ent(CM[k]), cb = b.closest(".cb");
+        if (!(c > 1 && m > 0)) { cb.querySelector(".luz").textContent = "Escribí cuánto paga y cuánto ponés."; return; }
+        if (await jugar(apuesta(ls, c, m), b)) { delete CM[k]; cb.querySelector("[data-cm]").value = ""; cb.querySelector(".luz").textContent = "Anotada en Historial."; }
       }
     });
+    com.addEventListener("toggle", e => { const cb = e.target.closest(".cb"); if (cb && !e.target.closest("#mia")) abiertas[e.target.open ? "add" : "delete"](cb.dataset.k); }, true);
     com.addEventListener("input", e => {
-      const d = e.target.dataset; if (d.cm) { CM[d.cm] = e.target.value; return; } if (!d.cc) return; CC[d.cc] = e.target.value;
-      const cb = e.target.closest(".cb"), c = num(e.target.value), [v, t] = aviso(junta(deCombi(cb.dataset.cb)), c); cb.className = "cb " + v.c; cb.querySelector(".luz").textContent = c > 1 ? `${v.t}. ${t}` : "";
+      const d = e.target.dataset, ls = deTarjeta(e.target), k = claveC(ls), cb = e.target.closest(".cb"); if (d.cm) { CM[k] = e.target.value; return; }
+      CC[k] = e.target.value; const c = num(e.target.value), [v, t] = aviso(junta(ls), c); cb.className = "cb " + v.c; cb.querySelector(".luz").textContent = c > 1 ? `${v.t}. ${t}` : "";
     });
-    return { fijar(f) { fijas = f; }, propuestas: () => Modelo.ESTILOS.map(e => { const ls = Modelo.combinada(paraCombi(), e, 0); return ls && ls.every(o => o.g.ext) ? { estilo: e.id, patas: ls.map(pata), prob: +junta(ls).toFixed(4), empieza: new Date(Math.max(...ls.map(o => new Date(o.g.t)))).toISOString() } : null; }).filter(Boolean), combi: pintaCombi, cargar(l) { J = l.slice().sort((a, b) => new Date(a.t) - new Date(b.t)); J.forEach(g => g.tucan ||= {}); todo(); }, plan() { if (J.length) { pintaResumen(); } } };
+    return { fijar(f) { fijas = f; }, propuestas: () => Modelo.ESTILOS.flatMap(e => Modelo.combinadas(paraCombi(), e, 3).map((ls, i) => ls.every(o => o.g.ext) ? { estilo: e.id + (i ? i + 1 : ""), patas: ls.map(pata), prob: +junta(ls).toFixed(4), empieza: new Date(Math.max(...ls.map(o => new Date(o.g.t)))).toISOString() } : null)).filter(Boolean), combi: pintaCombi, cargar(l) { J = l.slice().sort((a, b) => new Date(a.t) - new Date(b.t)); J.forEach(g => g.tucan ||= {}); todo(); }, plan() { if (J.length) { pintaResumen(); } } };
   }
   return { crear };
 })();

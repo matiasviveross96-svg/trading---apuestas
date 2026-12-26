@@ -67,19 +67,34 @@ const Modelo = (() => {
   }
   const opciones = g => preguntas(g).flatMap(q => q.o.map((o, i) => ({ g, q, k: q.k, i, txt: o[0], cod: o[2], p: o[1], c: num(g.tucan?.c?.[q.k + i]), mejor: q.mov ? null : g.datos.m?.[q.k + i] })));
   // Combinadas: una apuesta por partido, porque dos del mismo partido no son independientes.
-  const ESTILOS = [{ id: "a", t: "La tranquila", n: 2, de: .68, a: .9 }, { id: "b", t: "La del medio", n: 3, de: .55, a: .75 }, { id: "c", t: "La arriesgada", n: 4, de: .4, a: .6 }];
-  function combinada(juegos, e, giro = 0) {
-    const nota = o => o.c > 1 ? o.p * o.c + .001 : o.mejor > 1 ? o.p * o.mejor - .02 : .94; // prefiere las que mejor pagan
-    const por = juegos.map(g => opciones(g).filter(o => o.p >= e.de && o.p <= e.a).sort((x, y) => nota(y) - nota(x) || y.p - x.p)[0]).filter(Boolean).sort((x, y) => nota(y) - nota(x));
-    if (por.length < e.n) return null;
-    const s = giro % Math.max(1, Math.floor(por.length / e.n)) * e.n;
-    const ls = Array.from({ length: e.n }, (_, i) => por[(s + i) % por.length]).sort((x, y) => new Date(x.g.t) - new Date(y.g.t));
-    ls.va = giro % Math.max(1, Math.floor(por.length / e.n)) + 1; ls.de = Math.max(1, Math.floor(por.length / e.n));
-    return ls;
+  const ESTILOS = [{ id: "a", t: "Tranquilas", uno: "Tranquila", n: [2, 3], de: .45, a: .9 }, { id: "b", t: "Medias", uno: "Media", n: [2, 4], de: .18, a: .45 }, { id: "c", t: "Arriesgadas", uno: "Arriesgada", n: [3, 5], de: .05, a: .18 }, { id: "d", t: "Bombazos", uno: "Bombazo", n: [4, 7], de: .004, a: .05 }];
+  const LARGO = 60 * 3600e3; // todos los partidos dentro de dos días y medio, para poder traer los resultados
+  function combinadas(juegos, e, cant = 36) {
+    const nota = o => o.c > 1 ? o.p * o.c + .02 : o.mejor > 1 ? o.p * o.mejor : .955; // prefiere las que mejor pagan
+    const G = juegos.map(g => { // hasta 6 apuestas distintas por partido
+      const L = opciones(g).filter(o => o.p >= .33 && o.p <= .92).sort((x, y) => nota(y) - nota(x)), n = {};
+      return L.filter(o => (n[o.k] = (n[o.k] || 0) + 1) <= 2).slice(0, 6);
+    }).filter(l => l.length);
+    if (G.length < e.n[0]) return [];
+    let s = 7 + e.id.charCodeAt(); const azar = n => { s = Math.imul(s, 1103515245) + 12345 & 0x7fffffff; return (s >>> 8) % n; }; // semilla fija: la lista no cambia sola
+    const vistas = new Map();
+    for (let v = 0; v < 15000; v++) {
+      const n = Math.min(G.length, e.n[0] + azar(e.n[1] - e.n[0] + 1)), I = new Set(); while (I.size < n) I.add(azar(G.length));
+      const ls = [...I].map(i => G[i][azar(G[i].length)]), p = junta(ls); if (p < e.de || p >= e.a) continue;
+      const T = ls.map(o => +new Date(o.g.t)); if (Math.max(...T) - Math.min(...T) > LARGO) continue;
+      const k = ls.map(o => o.g.id + o.k + o.i).sort().join(); if (!vistas.has(k)) vistas.set(k, { ls, v: (e.id === "a" ? 1.25 : 1) * Math.log(p) - ls.reduce((a, o) => a + Math.log(o.p / nota(o)), 0) });
+    }
+    // Va eligiendo la mejor, y castiga las que repiten apuestas ya mostradas para que haya variedad.
+    const R = [...vistas.values()], uso = new Map(), out = [], id = o => o.g.id + o.k + o.i;
+    while (out.length < cant && R.length) {
+      let m = 0, mv = -1e9; R.forEach((r, i) => { const x = r.v - r.ls.reduce((a, o) => a + (uso.get(id(o)) || 0) * .02, 0); if (x > mv) { mv = x; m = i; } });
+      const [r] = R.splice(m, 1); r.ls.forEach(o => uso.set(id(o), (uso.get(id(o)) || 0) + 1)); out.push(r.ls.sort((x, y) => new Date(x.g.t) - new Date(y.g.t)));
+    }
+    return out;
   }
   const junta = ls => ls.reduce((a, o) => a * o.p, 1);
   // Monto prudente: un cuarto de Kelly, tope 2% de la banca y lo que queda de la semana.
   function monto(p, c, banca, queda) { const e = p * c - 1; if (e < EXTRA - 1 - 1e-9) return 0; return Math.max(0, Math.floor(Math.min(banca * Math.min(.02, e / (c - 1) / 4), queda) / 100) * 100); }
-  return { num, dec, lin, minimo, de100, preguntas, veredicto, opciones, ESTILOS, combinada, junta, monto, goles };
+  return { num, dec, lin, minimo, de100, preguntas, veredicto, opciones, ESTILOS, combinadas, junta, monto, goles };
 })();
 if (typeof module !== "undefined") module.exports = Modelo;

@@ -55,7 +55,7 @@ async function cargar() {
   if (p && k) await guardarPropuestas();
 }
 const hoyAR = () => new Date().toLocaleDateString("sv", { timeZone: "America/Argentina/Buenos_Aires" });
-// Cada día se guardan las tres combinadas que propone la app, las juegues o no, para ver después si acertó.
+// Cada día se guardan hasta 12 combinadas que propone la app, las juegues o no, para ver después si acertó.
 async function guardarPropuestas() {
   const dia = hoyAR(), u = ajustes.ultima && new Date(ajustes.ultima).toLocaleDateString("sv", { timeZone: "America/Argentina/Buenos_Aires" });
   if (u !== dia) return; // con datos de ayer no se propone nada
@@ -175,7 +175,7 @@ function verPlata() {
   verMeses(); verLecturas(); T.plan();
   if (!$("v-plata").hidden) grafico();
 }
-const NOM = { ganada: "Ganada", perdida: "Perdida", anulada: "Anulada", pendiente: "Pendiente" }, EST = { a: "La tranquila", b: "La del medio", c: "La arriesgada" };
+const NOM = { ganada: "Ganada", perdida: "Perdida", anulada: "Anulada", pendiente: "Pendiente" }, EST = { a: "Tranquila", b: "Media", c: "Arriesgada", d: "Bombazo" };
 const fecha = d => new Date(d).toLocaleDateString("es-AR", { day: "numeric", month: "numeric" });
 const cifras = l => l.map(([a, b, c]) => `<div><span class="num ${c || ""}">${a}</span>${b}</div>`).join("");
 // Cada partido de la apuesta, con cómo salió y el marcador.
@@ -197,9 +197,9 @@ function verHistorial() {
   const P = propias, pc = P.filter(cerrada), ok = pc.filter(x => x.resultado === "ganada").length, esp = suma(pc, x => +x.prob), jug = P.filter(x => registro.some(r => misma(r.patas, x.patas)));
   $("ha").innerHTML = cifras([[P.length, "armó la app"], [pc.length ? `${ok} de ${pc.length}` : "–", "salieron"], [jug.length, "jugaste vos"]]);
   const sup = suma(pc, x => x.resultado === "ganada" ? 1000 * (cuotaAprox(x) - 1) : -1000);
-  $("hap").innerHTML = !P.length ? "Desde hoy la app guarda las tres combinadas de cada día, las juegues o no. Así vemos cuáles salen." : !pc.length ? "Todavía no terminó ninguna. Cuando haya resultados vas a ver cuáles salieron." : `Esperábamos que salieran ${dec(esp, 1)}. Si hubieras puesto $1.000 en cada una, ${sup < 0 ? "perdías" : "ganabas"} unos <b>${money(Math.abs(sup))}</b>. Es aproximado: no sabemos cuánto pagaba TucánWin.${pc.length < 100 ? " Son pocas para sacar una conclusión." : ""}`;
-  $("haest").innerHTML = pc.length ? `<table class="meses"><thead><tr><th>Combinada</th><th>Salieron</th><th>Esperadas</th></tr></thead><tbody>${Object.keys(EST).map(e => [e, pc.filter(x => x.estilo === e)]).filter(x => x[1].length).map(([e, l]) => `<tr><td>${EST[e]}</td><td>${l.filter(x => x.resultado === "ganada").length} de ${l.length}</td><td>${dec(suma(l, x => +x.prob), 1)}</td></tr>`).join("")}</tbody></table>` : "";
-  $("halog").innerHTML = P.slice(0, cuantasApp).map(x => { const si = jug.includes(x), nom = { ganada: "Salió", perdida: "No salió", anulada: "Anulada", pendiente: "Pendiente" }[x.resultado]; return `<div class="row uno"><div><b>${EST[x.estilo]}</b> <span class="tag ${si ? "i" : ""}">${si ? "La jugaste" : "No la jugaste"}</span><br><span class="s">${fecha(x.dia + "T12:00:00")}. Sale ${Modelo.de100(x.prob)} de cada 100</span><br><span class="est ${x.resultado}">${nom}</span>${partes(x.patas)}</div></div>`; }).join("") || "<p>Todavía no hay ninguna guardada.</p>";
+  $("hap").innerHTML = !P.length ? "Desde hoy la app guarda 12 combinadas cada día, las juegues o no. Así vemos cuáles salen." : !pc.length ? "Todavía no terminó ninguna. Cuando haya resultados vas a ver cuáles salieron." : `Esperábamos que salieran ${dec(esp, 1)}. Si hubieras puesto $1.000 en cada una, ${sup < 0 ? "perdías" : "ganabas"} unos <b>${money(Math.abs(sup))}</b>. Es aproximado: no sabemos cuánto pagaba TucánWin.${pc.length < 100 ? " Son pocas para sacar una conclusión." : ""}`;
+  $("haest").innerHTML = pc.length ? `<table class="meses"><thead><tr><th>Combinada</th><th>Salieron</th><th>Esperadas</th></tr></thead><tbody>${Object.keys(EST).map(e => [e, pc.filter(x => x.estilo[0] === e)]).filter(x => x[1].length).map(([e, l]) => `<tr><td>${EST[e]}</td><td>${l.filter(x => x.resultado === "ganada").length} de ${l.length}</td><td>${dec(suma(l, x => +x.prob), 1)}</td></tr>`).join("")}</tbody></table>` : "";
+  $("halog").innerHTML = P.slice(0, cuantasApp).map(x => { const si = jug.includes(x), nom = { ganada: "Salió", perdida: "No salió", anulada: "Anulada", pendiente: "Pendiente" }[x.resultado]; return `<div class="row uno"><div><b>${EST[x.estilo[0]]}</b> <span class="tag ${si ? "i" : ""}">${si ? "La jugaste" : "No la jugaste"}</span><br><span class="s">${fecha(x.dia + "T12:00:00")}. Sale ${Modelo.de100(x.prob)} de cada 100</span><br><span class="est ${x.resultado}">${nom}</span>${partes(x.patas)}</div></div>`; }).join("") || "<p>Todavía no hay ninguna guardada.</p>";
   $("masapp").hidden = P.length <= cuantasApp;
 }
 function verMeses() {

@@ -4,14 +4,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; manifest-src 'self'; connect-src https://lmqvpndbuakwimgcijmc.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#ffdcb5">
+<meta name="theme-color" content="#1a2733">
 <title>Mis apuestas</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-title" content="Apuestas">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="estilo.css"><link rel="stylesheet" href="tablero.css"></head><body>
 
 <section id="login" class="court" hidden>
-<svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="6" opacity=".55"><path d="M60 60H1140V740H60ZM60 150H1140M60 650H1140M330 150V650M870 150V650M330 400H870M600 20V780"/></g><circle cx="960" cy="235" r="78" fill="#f58b2e"/><path d="M894 194q70 38 46 118M1024 191q-62 24-50 120" fill="none" stroke="#fff" stroke-width="9"/></svg>
+<svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="6" opacity=".12"><path d="M60 60H1140V740H60ZM60 150H1140M60 650H1140M330 150V650M870 150V650M330 400H870M600 20V780"/></g><circle cx="960" cy="235" r="78" fill="#1fe06a"/><path d="M894 194q70 38 46 118M1024 191q-62 24-50 120" fill="none" stroke="#1a2733" stroke-width="9"/></svg>
 <form id="flogin"><h1>Mis apuestas</h1><p>Entrá con tu usuario de weep.</p>
 <label for="lu">Usuario<input id="lu" type="text" autocomplete="username" autocapitalize="none" required></label>
 <label for="lp">Clave<input id="lp" type="password" autocomplete="current-password" required></label>
@@ -25,7 +25,7 @@
 <header id="cab" class="band"><div class="in"><h1 id="ver">Cargando…</h1><p id="ver2"></p><div class="fresco"><p id="fresco"></p><button id="actu">Actualizar</button></div></div></header>
 <section class="band"><div class="in"><div id="falta" class="aviso" hidden><h2>Conectá los datos</h2><p>Se hace una sola vez y es gratis. Después los partidos y las probabilidades se cargan solos cada día.</p><a class="btn" href="#mas">Conectar</a></div><div id="tab"></div></div></section></div>
 
-<div id="v-combinadas" class="view" hidden><section class="band"><div class="in"><h1>Combinadas</h1><p>Se arman solas con los partidos de hoy y mañana. Buscá la misma en TucánWin, escribí cuánto paga y te digo si conviene.</p><p class="s">Tienen que salir todas. Pagan más porque se pierden mucho más seguido.</p><div id="combi"></div></div></section></div>
+<div id="v-combinadas" class="view" hidden><section class="band"><div class="in"><h1>Combinadas</h1><p>Elegí una, buscala en TucánWin y escribí cuánto paga: te digo si conviene.</p><div id="combi"></div></div></section></div>
 
 <div id="v-historial" class="view" hidden><section class="band"><div class="in"><h1 id="hh">Historial</h1><div class="chips dos" id="quien"><button data-ver="mias">Las que jugué</button><button data-ver="app">Las de la app</button></div>
 <div id="h-mias"><div class="tot" id="hm"></div><div class="chips" id="filtro"><button data-fil="todas">Todas</button><button data-fil="pendiente">Pendientes</button><button data-fil="ganada">Ganadas</button><button data-fil="perdida">Perdidas</button></div><div id="log"></div><button id="vermas" hidden>Ver más</button>
