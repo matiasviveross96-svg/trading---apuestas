@@ -4,9 +4,7 @@ const sb = supabase.createClient("https://lmqvpndbuakwimgcijmc.supabase.co", "sb
   // Nombre propio, para no pisar la sesion de weep en el mismo navegador.
   auth: { storageKey: "mis-apuestas-sesion", detectSessionInUrl: false }
 });
-const PESO = 0.35;   // cuanto pesa el modelo frente a la probabilidad de la casa
-const MINIMO = 0.03; // valor minimo para que un precio sea bueno
-const ALERTA = 0.08; // diferencia entre modelo y casa que obliga a revisar
+const BASE = 1000; // los ejemplos se explican con una apuesta de $1.000
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt() + ";");
 const num = s => { s = String(s).trim(); return parseFloat(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s); };
@@ -14,14 +12,11 @@ const entero = s => parseInt(String(s).replace(/\D/g, ""), 10) || 0;
 const money = n => (Math.round(n) < 0 ? "-$" : "$") + Math.abs(Math.round(n)).toLocaleString("es-AR");
 const pct = p => Math.round(p * 100) + "%";
 const dec = (n, d = 2) => Number(n).toFixed(d).replace(".", ",");
-const ev = m => m.prob * m.cuota - 1;
-const casaDe = (o, r) => (1 / o) / (1 / o + 1 / r);
-const dudoso = m => m.prob_modelo != null && m.prob_casa != null && Math.abs(m.prob_modelo - m.prob_casa) > ALERTA;
 const cerrada = r => r.resultado === "ganada" || r.resultado === "perdida";
 const gan = r => r.resultado === "ganada" ? r.monto * (r.cuota - 1) : r.resultado === "perdida" ? -r.monto : 0;
 
-let partidos = [], registro = [], ajustes = { banca: 100000, limite_semanal: 10000 };
-let abierto = null, filtro = "Todos", uid = null, deshacer = null, timer, espera;
+let registro = [], borradas = [], ajustes = { banca: 100000, limite_semanal: 10000 }, per = "todo", cuantas = 15, ocupado = false, leido = 0;
+let uid = null, deshacer = null, timer, espera;
 
 function say(t, undo) {
   clearTimeout(timer);
@@ -38,19 +33,51 @@ async function entrar(session) {
   if (id === uid && id) return;
   uid = id;
   $("login").hidden = !!uid; $("app").hidden = !uid;
-  if (!uid) { partidos = []; registro = []; return; }
-  ruta(); await cargar();
+  if (!uid) { registro = []; borradas = []; T.cargar([]); return; }
+  ruta(); await cargar(); actualizar(false);
 }
+const AJ = "banca,limite_semanal,conectado,ultima,creditos";
 async function cargar() {
   const [p, r, a] = await Promise.all([
-    db(sb.from("apuestas_partidos").select("*").order("empieza", { ascending: false }).limit(300), "No se pudieron leer los partidos."),
+    db(sb.from("apuestas_tablero").select("id,ext,deporte,liga,local,visita,empieza,nota,datos,tucan,actualizado").gte("empieza", new Date().toISOString()).order("empieza").limit(500), "No se pudieron leer los partidos."),
     db(sb.from("apuestas_registro").select("*").order("creada", { ascending: false }).limit(1000), "No se pudo leer tu registro."),
-    db(sb.from("apuestas_ajustes").select("*"), "No se pudieron leer tus ajustes.")
+    db(sb.from("apuestas_ajustes").select(AJ), "No se pudieron leer tus ajustes.")
   ]);
-  if (p) partidos = p; if (r) registro = r; if (a && a[0]) ajustes = a[0];
+  leido = Date.now();
+  if (r) { registro = r.filter(x => !x.borrada); borradas = r.filter(x => x.borrada); }
+  if (a && a[0]) ajustes = a[0];
+  // Lo que pagaba TucánWin hace más de 12 horas ya no sirve para decidir.
+  if (p) T.cargar(p.map(x => ({ id: x.id, ext: x.ext, deporte: x.deporte, liga: x.liga, a: x.local, h: x.visita, t: x.empieza, nota: x.nota, datos: x.datos, tucan: Date.now() - new Date(x.tucan?.at || x.actualizado) < 432e5 ? x.tucan : {} })));
   $("a1").value = Math.round(ajustes.banca).toLocaleString("es-AR"); $("a2").value = Math.round(ajustes.limite_semanal).toLocaleString("es-AR");
-  todo();
+  verConexion(); todo();
 }
+function verConexion() {
+  const u = ajustes.ultima && new Date(ajustes.ultima), hoy = u && u.toDateString() === new Date().toDateString(), hora = u && u.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  $("falta").hidden = !!ajustes.conectado; $("actu").hidden = !ajustes.conectado; $("dllave").open = !ajustes.conectado;
+  $("fresco").textContent = u ? `Datos de ${hoy ? "hoy" : "el " + u.toLocaleDateString("es-AR", { day: "numeric", month: "numeric" })} a las ${hora}` : ajustes.conectado ? "" : "Partidos cargados a mano";
+  $("estado").textContent = !ajustes.conectado ? "Todavía no están conectados." : `Conectados.${u ? ` Última carga: ${u.toLocaleDateString("es-AR")} a las ${hora}.` : ""}${ajustes.creditos != null ? ` Te quedan ${ajustes.creditos} consultas este mes.` : ""}`;
+}
+const ESTADOS = { llave_mala: "La llave no funciona. Revisala en Más.", sin_creditos: "Se terminaron las consultas gratis de este mes. Vuelven el día 1.", espera: "Ya se está actualizando. Probá en un minuto." };
+async function actualizar(forzar) {
+  if (!ajustes.conectado || ocupado) return;
+  ocupado = true; const b = $("actu"); b.disabled = true; b.textContent = "Actualizando…";
+  const { data, error } = await sb.functions.invoke("apuestas-actualizar", { body: { forzar } });
+  ocupado = false; b.disabled = false; b.textContent = "Actualizar";
+  if (error || data?.estado === "error") { console.error(error); return say("No se pudieron traer los datos. Estás viendo los últimos guardados."); }
+  if (data.estado === "ok") {
+    await cargar();
+    const c = data.cerradas ? ` ${data.cerradas === 1 ? "Se cerró 1 apuesta." : `Se cerraron ${data.cerradas} apuestas.`}` : "";
+    say(data.fallas?.length ? `No llegaron datos de ${data.fallas.join(", ")}.${c}` : (data.partidos ? `Listo: ${data.partidos} partidos.` : "Todo al día.") + c);
+  } else if (ESTADOS[data.estado]) { if (forzar || data.estado !== "espera") say(ESTADOS[data.estado]); }
+  else if (forzar) say("Ya están al día. Podés actualizar cada 10 minutos.");
+}
+$("actu").addEventListener("click", () => actualizar(true));
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && uid && Date.now() - leido > 18e5) { await cargar(); actualizar(false); } });
+$("fllave").addEventListener("submit", async e => {
+  e.preventDefault(); const llave = $("k1").value.trim(); if (!/^[\w-]{10,100}$/.test(llave)) return say("Esa llave no parece completa. Copiala de nuevo del mail.");
+  const d = await db(sb.from("apuestas_ajustes").upsert({ user_id: uid, llave, ultima: null, creditos: null }).select(AJ), "No se pudo guardar la llave.");
+  if (d) { $("k1").value = ""; ajustes = d[0]; verConexion(); location.hash = "hoy"; actualizar(true); }
+});
 $("flogin").addEventListener("submit", async e => {
   e.preventDefault();
   const b = e.submitter || e.target.querySelector("button"), u = $("lu").value.trim().toLowerCase();
@@ -62,66 +89,12 @@ $("flogin").addEventListener("submit", async e => {
 // scope local: cierra solo esta pagina, no la sesion de weep.
 $("out").addEventListener("click", () => sb.auth.signOut({ scope: "local" }));
 
-/* ---------- partidos ---------- */
-const BASE = 1000; // las cuentas se explican con una apuesta de $1.000
-const empezo = m => new Date(m.empieza) < new Date();
-const cuando = m => new Date(m.empieza).toLocaleString("es-AR", { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-const de100 = p => Math.round(p * 100);
-const necesita = m => 1 / m.cuota;
-function estado(m) {
-  const e = ev(m);
-  if (e >= MINIMO) return dudoso(m) ? ["am", "Para revisar"] : ["ve", "Buen precio"];
-  return e > -.01 ? ["am", "Ni conviene ni no"] : ["ro", "No conviene"];
-}
-function veredicto(prox) {
-  const buenos = prox.filter(m => estado(m)[0] === "ve"), rev = prox.filter(m => estado(m)[1] === "Para revisar"), n = l => l.map(m => m.favorito).join(", ");
-  $("cab").className = "band " + (buenos.length ? "ve" : rev.length ? "am" : "court");
-  $("ver").textContent = !prox.length ? "No hay partidos cargados" : buenos.length ? (buenos.length === 1 ? "Hay 1 que puede convenir" : `Hay ${buenos.length} que pueden convenir`) : rev.length ? "Hay algo para revisar" : "Hoy no conviene ninguno";
-  $("ver2").textContent = !prox.length ? "Agregá uno abajo." : buenos.length ? n(buenos) + ". Antes de decidir, mirá las lesiones y si la cuota sigue igual." : rev.length ? n(rev) + ": el precio parece bueno, pero puede faltar un dato." : `Miramos ${prox.length} partidos y la casa paga poco en todos. Hoy lo mejor es no apostar.`;
-}
-function explicar(m) {
-  const e = ev(m) * BASE, partes = m.prob_modelo != null && m.prob_casa != null ? ` Las estadísticas dicen ${de100(m.prob_modelo)} y la casa ${de100(m.prob_casa)}; le damos más peso a la casa.` : "", ini = +m.cuota_inicial;
-  return `<ol class="porque"><li>La cuota es <b>${dec(m.cuota)}</b>. Si ponés ${money(BASE)} y sale, ganás ${money(BASE * (m.cuota - 1))}. Si no, perdés los ${money(BASE)}.</li><li>Para no perder plata a la larga, tendría que ganar <b>${dec(necesita(m) * 100, 1)}</b> de cada 100 veces.</li><li>Creemos que gana <b>${dec(m.prob * 100, 1)}</b> de cada 100.${partes}</li><li>${Math.abs(e) < 1 ? "Quedarías igual." : `Jugándola muchas veces, ${e < 0 ? "perderías" : "ganarías"} unos <b>${money(Math.abs(e))}</b> cada ${money(BASE)}.`}</li></ol>${dudoso(m) ? `<div class="al"><b>Ojo:</b> las estadísticas y la casa piensan muy distinto. Casi siempre falta un dato, como una lesión.</div>` : ""}${m.nota ? `<p><b>Para tener en cuenta:</b> ${esc(m.nota)}</p>` : ""}${ini && ini !== +m.cuota ? `<p>La cuota ${m.cuota < ini ? "bajó" : "subió"} desde ${dec(ini)}: la casa ahora lo ve ${m.cuota < ini ? "más" : "menos"} favorito.</p>` : ""}`;
-}
-function verPartidos() {
-  const prox = partidos.filter(m => !empezo(m)).sort((x, y) => ev(y) - ev(x));
-  veredicto(prox);
-  $("flt").innerHTML = ["Todos", "NBA", "Tenis", "Jugados"].map(v => `<button data-f="${v}" aria-pressed="${filtro === v}">${v === "Jugados" ? "Ya empezaron" : v}</button>`).join("");
-  const l = filtro === "Jugados" ? partidos.filter(empezo).slice(0, 60) : prox.filter(m => filtro === "Todos" || m.deporte === filtro);
-  $("list").innerHTML = l.map(m => {
-    const j = empezo(m), [c, t] = estado(m), ab = abierto && abierto.id === m.id ? abierto.q : "", b = (q, x) => `<button data-abrir="${m.id}" data-q="${q}" aria-expanded="${ab === q}">${x}</button>`;
-    return `<article class="m"><span class="luz ${c}">${t}</span><h3>¿Gana ${esc(m.favorito)}?</h3><span class="s">Contra ${esc(m.rival)}. ${esc(m.deporte)}, ${cuando(m)}</span>
-<div class="medida" role="img" aria-label="Creemos que gana ${de100(m.prob)} de cada 100. Necesita ganar ${de100(necesita(m))}."><i style="width:${m.prob * 100}%"></i><b style="left:${necesita(m) * 100}%"></b></div>
-<div class="par"><span><strong class="num">${de100(m.prob)}</strong> de 100<br><small>creemos que gana</small></span><span><strong class="num">${de100(necesita(m))}</strong> de 100<br><small>necesita ganar</small></span><span><strong class="num">${dec(m.cuota)}</strong><br><small>cuota</small></span></div>
-${j ? `<div class="acts">${[["gano", "Ganó"], ["perdio", "Perdió"]].map(([v, x]) => `<button data-p="${m.id}" data-r="${v}" aria-pressed="${m.resultado === v}">${x}</button>`).join("")}</div>` : `<div class="acts">${b("porque", "¿Por qué?")}${b("cuota", "Cambió la cuota")}${b("jugar", "La jugué")}</div>`}
-${j ? "" : ab === "porque" ? explicar(m) : ab === "cuota" ? `<form class="upd" data-upd="${m.id}"><label>Cuota de ${esc(m.favorito)}<input type="text" inputmode="decimal" name="o" value="${dec(m.cuota)}"></label><label>Cuota de ${esc(m.rival)}<input type="text" inputmode="decimal" name="r" value="${m.cuota_rival ? dec(m.cuota_rival) : ""}"></label><button class="go">Guardar</button></form>` : ab === "jugar" ? `<form class="upd" data-jug="${m.id}"><label>Cuánto pusiste (ARS)<input type="text" inputmode="numeric" name="monto" placeholder="1.000"></label><label>A qué cuota<input type="text" inputmode="decimal" name="o" value="${dec(m.cuota)}"></label><button class="go">Anotar</button></form>` : ""}</article>`;
-  }).join("") || "<p>No hay partidos para mostrar acá.</p>";
-}
-$("fnew").addEventListener("submit", async e => {
-  e.preventDefault();
-  const o = num($("n5").value), r = num($("n6").value), t = $("n7").value.trim(), mia = num(t) / 100;
-  if (!(o > 1 && r > 1)) return say("Las cuotas tienen que ser mayores a 1.");
-  if (t && !(mia > 0 && mia < 1)) return say("Tu chance tiene que estar entre 1 y 99.");
-  const casa = casaDe(o, r), prob = t ? PESO * mia + (1 - PESO) * casa : casa;
-  const d = await db(sb.from("apuestas_partidos").insert({ favorito: $("n1").value.trim(), rival: $("n2").value.trim(), deporte: $("n3").value, empieza: new Date($("n4").value).toISOString(), cuota: o, cuota_rival: r, cuota_inicial: o, prob_casa: +casa.toFixed(4), prob_modelo: t ? +mia.toFixed(4) : null, prob: +prob.toFixed(4), nota: $("n8").value.trim() || null }).select(), "No se pudo agregar el partido.");
-  if (d) { partidos.unshift(...d); e.target.reset(); $("dnew").open = false; verPartidos(); say("Partido agregado."); }
-});
-
-$("list").addEventListener("submit", async e => {
-  e.preventDefault();
-  const f = e.target;
-  if (f.dataset.jug) {
-    const m = partidos.find(x => x.id === f.dataset.jug), monto = entero(f.elements.monto.value), c = num(f.elements.o.value);
-    if (!(monto > 0 && c > 1)) return say("Revisá cuánto pusiste y la cuota.");
-    if (await anotar({ descripcion: `${m.favorito} le gana a ${m.rival}`.slice(0, 200), deporte: m.deporte, tipo: "Ganador", cuota: +c.toFixed(2), monto, prob: m.prob }, e.submitter || f.querySelector("button"))) { abierto = null; verPartidos(); }
-    return;
-  }
-  const m = partidos.find(x => x.id === f.dataset.upd), o = num(f.elements.o.value), r = num(f.elements.r.value);
-  if (!(o > 1 && r > 1)) return say("Poné las dos cuotas, mayores a 1.");
-  const casa = casaDe(o, r), v = { cuota: o, cuota_rival: r, cuota_inicial: m.cuota_inicial || m.cuota, prob_casa: +casa.toFixed(4), prob: +(m.prob_modelo != null ? PESO * m.prob_modelo + (1 - PESO) * casa : casa).toFixed(4) };
-  if (await db(sb.from("apuestas_partidos").update(v).eq("id", m.id).select("id"), "No se pudo guardar la cuota.")) {
-    Object.assign(m, v); abierto = null; verPartidos(); say("Cuota actualizada. Recalculado.");
-  }
+/* ---------- tablero ---------- */
+const banca = () => +ajustes.banca + registro.reduce((a, r) => a + gan(r), 0);
+const T = Tablero.crear($("tab"), $("combi"), {
+  resumen(c, t, x) { $("cab").className = "band " + (c ? "ve" : "court"); $("ver").textContent = t; $("ver2").textContent = x; },
+  guardar: g => db(sb.from("apuestas_tablero").update({ tucan: g.tucan }).eq("id", g.id).select("id"), "No se pudo guardar la cuota."),
+  jugar: anotar, plan: () => ({ banca: Math.max(0, banca()), queda: Math.max(0, ajustes.limite_semanal - semana()) })
 });
 
 /* ---------- otra apuesta ---------- */
@@ -165,24 +138,54 @@ function barras(campo, valores) {
 }
 function grafico() {
   const c = registro.filter(cerrada).reverse(), el = $("chart");
-  if (!c.length) { el.innerHTML = "<p>Cuando cierres tu primera apuesta vas a ver la línea acá.</p>"; return; }
-  let b = +ajustes.banca; const y = [b, ...c.map(r => b += gan(r))], W = Math.max(280, el.clientWidth), H = 240;
+  if (!c.length) { el.innerHTML = "<p>Cuando se cierre tu primera apuesta vas a ver la línea acá.</p>"; return; }
+  let b = +ajustes.banca; const todos = [b, ...c.map(r => b += gan(r))], d = desde(), n = c.filter(r => new Date(r.creada) >= d).length, y = todos.slice(-(n + 1)), W = Math.max(280, el.clientWidth), H = 240;
+  if (!n) { el.innerHTML = "<p>No hay apuestas cerradas en este período.</p>"; return; }
   let lo = Math.min(...y), hi = Math.max(...y); const pad = (hi - lo || 1) * .15; lo -= pad; hi += pad;
   const X = i => 10 + i / (y.length - 1) * (W - 20), Y = v => 24 + (hi - v) / (hi - lo) * (H - 52), base = Y(y[0]), u = y[y.length - 1];
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Banca de ${money(y[0])} a ${money(u)}"><line x1="10" x2="${W - 10}" y1="${base}" y2="${base}" stroke="var(--line)" stroke-width="2" stroke-dasharray="5 5"/><polyline points="${y.map((v, i) => X(i) + "," + Y(v)).join(" ")}" fill="none" stroke="var(--mark)" stroke-width="3" stroke-linejoin="round"/><circle cx="${X(y.length - 1)}" cy="${Y(u)}" r="6" fill="var(--mark)"/><text x="10" y="${H - 4}">Inicio: ${money(y[0])}</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">Ahora: ${money(u)}</text></svg>`;
 }
+function desde() { const d = new Date(); d.setHours(0, 0, 0, 0); if (per === "todo") return new Date(0); if (per === "mes") d.setDate(1); else d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }
+const suma = (l, f) => l.reduce((a, r) => a + f(r), 0), cada100 = l => suma(l, gan) / suma(l, r => +r.monto) * 100;
 function verPlata() {
-  const c = registro.filter(cerrada), g = c.reduce((a, r) => a + gan(r), 0), ap = c.reduce((a, r) => a + r.monto, 0), w = c.filter(r => r.resultado === "ganada").length;
-  $("ph").textContent = !c.length ? "Todavía no hay resultados" : g < 0 ? `Vas perdiendo ${money(-g)}` : `Vas ganando ${money(g)}`;
-  $("tot").innerHTML = [[money(+ajustes.banca + g), "te queda para apostar"], [ap ? money(g / ap * 100) : "–", "por cada $100 apostados"], [c.length ? `${w} de ${c.length}` : "0", "apuestas ganadas"]].map(([a, b]) => `<div><span class="num">${a}</span>${b}</div>`).join("") + (c.length && c.length < 200 ? `<p class="s" style="grid-column:1/-1;margin:0">Con menos de 200 apuestas, el resultado puede ser solo suerte.</p>` : "");
-  const cc = registro.filter(r => r.cuota_cierre), clv = cc.reduce((a, r) => a + r.cuota / r.cuota_cierre - 1, 0) / (cc.length || 1);
-  if (cc.length) $("tot").insertAdjacentHTML("beforeend", `<p style="grid-column:1/-1;margin:0"><b class="${clv < 0 ? "a" : ""}">Contra la última cuota: ${clv > 0 ? "+" : ""}${dec(clv * 100, 1)}% en promedio.</b> ${clv > 0 ? "Buena señal si se mantiene en muchas apuestas." : "Solés tomar cuotas peores que la final."}</p>`);
+  const D = desde(), en = registro.filter(r => new Date(r.creada) >= D), c = en.filter(cerrada), g = suma(c, gan), pend = en.filter(r => r.resultado === "pendiente"), w = c.filter(r => r.resultado === "ganada").length;
+  document.querySelectorAll("[data-per]").forEach(b => b.setAttribute("aria-pressed", b.dataset.per === per));
+  $("ph").textContent = !c.length ? "Todavía no hay resultados" : Math.round(g) === 0 ? "Estás igual" : g < 0 ? `Vas perdiendo ${money(-g)}` : `Vas ganando ${money(g)}`;
+  let pico = 0, ac = 0, caida = 0; [...c].reverse().forEach(r => { ac += gan(r); pico = Math.max(pico, ac); caida = Math.max(caida, pico - ac); });
+  $("tot").innerHTML = [[money(banca()), "te queda para apostar"], [c.length ? (cada100(c) > 0 ? "+" : "") + dec(cada100(c), 1) + "%" : "–", "rendimiento de lo apostado"], [c.length ? `${w} de ${c.length}` : "0", "ganadas"], [money(suma(c, r => +r.monto)), "apostado y cerrado"], [money(suma(pend, r => +r.monto)), `en juego (${pend.length})`], [money(caida), "peor caída"]].map(([a, b]) => `<div><span class="num">${a}</span>${b}</div>`).join("");
+  $("ojo").textContent = c.length && c.length < 200 ? "Con menos de 200 apuestas, el resultado puede ser solo suerte." : "";
   const s = semana(), L = +ajustes.limite_semanal;
-  $("week").innerHTML = `<b>Esta semana: ${money(s)} de ${money(L)}</b>${s >= L ? ` <b class="a">Llegaste a tu límite.</b>` : ""}<div class="tr ${s >= L ? "over" : ""}"><i style="width:${Math.min(100, L ? s / L * 100 : 100)}%"></i></div>`;
-  $("bysport").innerHTML = barras("deporte", ["NBA", "Tenis", "Otro"]); $("bytype").innerHTML = barras("tipo", ["Ganador", "Hándicap", "Total", "Jugador", "Combinada", "Otro"]);
-  $("log").innerHTML = registro.map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${new Date(r.creada).toLocaleDateString("es-AR")}. ${esc(r.tipo)}, cuota ${dec(r.cuota)}, ${money(r.monto)}</span><label class="cie">Última cuota antes del partido (opcional)<input type="text" inputmode="decimal" data-cierre="${r.id}" value="${r.cuota_cierre ? dec(r.cuota_cierre) : ""}">${r.cuota_cierre ? `<span class="${r.cuota < r.cuota_cierre ? "a" : ""}">${r.cuota >= r.cuota_cierre ? "Tomaste" : "Tomaste una peor:"} ${dec(Math.abs(r.cuota / r.cuota_cierre - 1) * 100, 1)}% ${r.cuota >= r.cuota_cierre ? "mejor que el cierre" : "menos"}</span>` : ""}</label></div><div class="acts">${[["ganada", "Gané"], ["perdida", "Perdí"], ["anulada", "Anulada"]].map(([v, l]) => `<button data-b="${r.id}" data-r="${v}" aria-pressed="${r.resultado === v}">${l}</button>`).join("")}<button data-del="${r.id}">Borrar</button></div></div>`).join("") || "<p>Todavía no anotaste ninguna.</p>";
+  $("week").innerHTML = `<b>Esta semana apostaste ${money(s)} de ${money(L)}</b>${s >= L ? ` <b class="a">Llegaste a tu límite.</b>` : ""}<div class="tr ${s >= L ? "over" : ""}"><i style="width:${Math.min(100, L ? s / L * 100 : 100)}%"></i></div>`;
+  $("bysport").innerHTML = barras("deporte", ["NBA", "Fútbol", "Tenis", "Otro"]); $("bytype").innerHTML = barras("tipo", ["Ganador", "Hándicap", "Total", "Jugador", "Combinada", "Otro"]);
+  const orden = [...registro].sort((a, b) => (b.resultado === "pendiente") - (a.resultado === "pendiente"));
+  const NOM = { ganada: "Ganada", perdida: "Perdida", anulada: "Anulada", pendiente: "Pendiente" };
+  $("log").innerHTML = orden.slice(0, cuantas).map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${new Date(r.creada).toLocaleDateString("es-AR")}. ${esc(r.tipo)}, cuota ${dec(r.cuota)}, ${money(r.monto)}${r.prob ? `, sale ${Modelo.de100(r.prob)} de cada 100` : ""}</span><br><span class="est ${r.resultado}">${NOM[r.resultado]}${cerrada(r) ? ` ${gan(r) > 0 ? "+" : ""}${money(gan(r))}` : ""}</span>${r.automatica ? `<span class="s"> (cerrada sola)</span>` : ""}${r.patas?.length > 1 ? `<ul>${r.patas.map(p => `<li>${esc(p.t)}</li>`).join("")}</ul>` : ""}</div><div class="acts">${[["ganada", "Gané"], ["perdida", "Perdí"], ["anulada", "Anulada"]].map(([v, l]) => `<button data-b="${r.id}" data-r="${v}" aria-pressed="${r.resultado === v}">${l}</button>`).join("")}<button data-del="${r.id}">Borrar</button></div></div>`).join("") || "<p>Todavía no anotaste ninguna.</p>";
+  $("vermas").hidden = orden.length <= cuantas;
+  $("dbor").hidden = !borradas.length; $("borr").innerHTML = borradas.map(r => `<div class="row"><div><b>${esc(r.descripcion)}</b><br><span class="s">${new Date(r.creada).toLocaleDateString("es-AR")}, ${money(r.monto)}</span></div><button data-rec="${r.id}">Recuperar</button></div>`).join("");
+  verMeses(); verLecturas(); T.plan();
   if (!$("v-plata").hidden) grafico();
 }
+function verMeses() {
+  const m = new Map(); registro.filter(cerrada).forEach(r => { const d = new Date(r.creada), k = d.toLocaleDateString("es-AR", { month: "short", year: "numeric" }); m.set(k, [...(m.get(k) || []), r]); });
+  $("meses").innerHTML = m.size ? `<table class="meses"><thead><tr><th>Mes</th><th>Apostado</th><th>Resultado</th><th>Rinde</th></tr></thead><tbody>${[...m].map(([k, l]) => `<tr><td>${k}</td><td>${money(suma(l, r => +r.monto))}</td><td class="${suma(l, gan) < 0 ? "a" : ""}">${money(suma(l, gan))}</td><td>${dec(cada100(l), 1)}%</td></tr>`).join("")}</tbody></table>` : "<p>Todavía no hay meses para comparar.</p>";
+}
+// Conclusiones solo cuando hay cantidad suficiente; la excepción es el precio, que se sabe al apostar.
+function verLecturas() {
+  const l = [], v = registro.filter(r => r.prob && r.resultado !== "anulada"), c = registro.filter(cerrada), MIN = 20;
+  if (v.length) { const e = suma(v, r => r.monto * (r.prob * r.cuota - 1)) / suma(v, r => +r.monto) * 100, mal = v.filter(r => r.prob * r.cuota < 1).length; l.push(`<b>Lo que se puede esperar:</b> con las cuotas que tomaste, ${Math.abs(e) < .5 ? "a la larga quedás igual" : `a la larga ${e > 0 ? "ganarías" : "perderías"} unos $${dec(Math.abs(e), 1)} cada $100`}.${mal ? ` ${mal} de ${v.length} no convenían cuando las jugaste.` : ""}`); }
+  const G = [["En " , "deporte"], ["En el tipo ", "tipo"]].flatMap(([t, k]) => [...new Set(c.map(r => r[k]))].map(x => [t + x, c.filter(r => r[k] === x)]));
+  [["Con cuotas hasta 1,60", 1, 1.6], ["Con cuotas de 1,60 a 2,50", 1.6, 2.5], ["Con cuotas de más de 2,50", 2.5, 1e9]].forEach(([t, a, b]) => G.push([t, c.filter(r => r.cuota > a && r.cuota <= b)]));
+  const ok = G.filter(x => x[1].length >= MIN).sort((a, b) => cada100(b[1]) - cada100(a[1]));
+  if (ok.length > 1) [["Donde mejor te va", ok[0]], ["Donde peor te va", ok[ok.length - 1]]].forEach(([t, [n, x]]) => l.push(`<b>${t}:</b> ${esc(n[0].toLowerCase() + n.slice(1))}, ${cada100(x) >= 0 ? "ganás" : "perdés"} $${dec(Math.abs(cada100(x)), 1)} cada $100 (${x.length} apuestas).`));
+  else l.push(`<b>Dónde te va mejor:</b> te lo digo cuando tengas al menos ${MIN} apuestas cerradas en más de un grupo. Llevás ${c.length} en total.`);
+  $("lect").innerHTML = `<ul class="lista">${l.map(x => `<li>${x}</li>`).join("")}</ul>`;
+}
+$("copia").addEventListener("click", () => {
+  const q = x => { x = String(x ?? ""); if (/^[=+\-@]/.test(x) && isNaN(+x.replace(",", "."))) x = "'" + x; return `"${x.replace(/"/g, '""')}"`; };
+  const f = [["Fecha", "Apuesta", "Deporte", "Tipo", "Cuota", "Monto", "Chance", "Resultado", "Ganancia", "Borrada"], ...[...registro, ...borradas].map(r => [new Date(r.creada).toLocaleString("es-AR"), r.patas?.map(p => p.t).join(" + ") || r.descripcion, r.deporte, r.tipo, dec(r.cuota), Math.round(r.monto), r.prob ? dec(r.prob * 100, 1) : "", r.resultado, Math.round(gan(r)), r.borrada ? "sí" : ""])];
+  const a = document.createElement("a"), u = URL.createObjectURL(new Blob(["\ufeff" + f.map(x => x.map(q).join(";")).join("\r\n")], { type: "text/csv" }));
+  a.href = u; a.download = `mis-apuestas-${new Date().toLocaleDateString("sv")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+});
 /* ---------- simulador ---------- */
 function simular(banca, monto, n, cuota, p, veces = 2000) {
   let s = 12345; // semilla fija: los mismos datos dan siempre el mismo resultado
@@ -215,51 +218,43 @@ $("mios").addEventListener("click", () => {
   $("r1").value = Math.round(ajustes.banca).toLocaleString("es-AR"); $("r2").value = Math.round(m(r => r.monto)).toLocaleString("es-AR"); $("r4").value = dec(m(r => r.cuota)); $("r5").value = dec(m(r => r.resultado === "ganada" ? 100 : 0), 1); verRiesgo();
 });
 function verModelo() {
-  const j = partidos.filter(m => m.resultado), n = j.length;
-  if (!n) { $("mod").innerHTML = "<p>Todavía no hay resultados. En Hoy, tocá “Ya empezaron” y marcá quién ganó.</p>"; return; }
-  const esp = j.reduce((a, m) => a + m.prob, 0), hubo = j.filter(m => m.resultado === "gano").length;
-  $("mod").innerHTML = `<div class="tot"><div><span class="num">${dec(esp, 1)}</span>aciertos esperados</div><div><span class="num">${hubo}</span>aciertos reales</div><div><span class="num">${n}</span>partidos medidos</div></div>${n < 100 ? `<p class="s">Con menos de 100 partidos todavía no se puede sacar una conclusión.</p>` : ""}<div class="cal">` + [[0, .6, "Menos de 60%"], [.6, .7, "De 60% a 70%"], [.7, 1, "70% o más"]].map(([a, b, t]) => { const l = j.filter(m => m.prob >= a && m.prob < b); if (!l.length) return ""; const p = l.reduce((x, m) => x + m.prob, 0) / l.length, r = l.filter(m => m.resultado === "gano").length / l.length; return `<div><h3 style="margin-bottom:8px">${t} (${l.length})</h3><div class="l"><span>Dijo</span><div class="tr"><i style="width:${p * 100}%"></i></div><b>${pct(p)}</b></div><div class="l real"><span>Pasó</span><div class="tr"><i style="width:${r * 100}%"></i></div><b>${pct(r)}</b></div></div>`; }).join("") + "</div>";
+  const j = registro.filter(r => cerrada(r) && r.prob), n = j.length;
+  if (!n) { $("mod").innerHTML = "<p>Todavía no hay apuestas con resultado.</p>"; return; }
+  const esp = j.reduce((a, r) => a + +r.prob, 0), hubo = j.filter(r => r.resultado === "ganada").length;
+  $("mod").innerHTML = `<div class="tot"><div><span class="num">${dec(esp, 1)}</span>esperábamos que ganaras</div><div><span class="num">${hubo}</span>ganaste de verdad</div><div><span class="num">${n}</span>apuestas medidas</div></div>${n < 100 ? `<p class="s">Con menos de 100 apuestas todavía no se puede sacar una conclusión.</p>` : ""}`;
 }
-function todo() { verPartidos(); verCalc(); verEjemplo(); verPlata(); verModelo(); }
+function todo() { verCalc(); verEjemplo(); verPlata(); verModelo(); }
 
+// Borrar no elimina: marca la fecha, así siempre se puede recuperar.
+async function marcar(id, borrada, err) {
+  if (!await db(sb.from("apuestas_registro").update({ borrada }).eq("id", id).select("id"), err)) return false;
+  const r = [...registro, ...borradas].find(x => x.id === id); r.borrada = borrada;
+  const l = [...registro, ...borradas].sort((a, c) => c.creada < a.creada ? -1 : 1); registro = l.filter(x => !x.borrada); borradas = l.filter(x => x.borrada);
+  verPlata(); verModelo(); return true;
+}
 /* ---------- eventos ---------- */
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.f) { abierto = null; filtro = d.f; verPartidos(); }
-  else if (d.abrir) { abierto = abierto && abierto.id === d.abrir && abierto.q === d.q ? null : { id: d.abrir, q: d.q }; verPartidos(); $("list").querySelector(`[data-abrir="${d.abrir}"][data-q="${d.q}"]`).focus({ preventScroll: true }); }
+  if (d.per) { per = d.per; verPlata(); }
+  else if (b.id === "vermas") { cuantas += 30; verPlata(); }
   else if (d.ej) { const [g, c] = d.ej.split(","); $("e1").value = g; $("e2").value = c; verEjemplo(); }
-  else if (d.p) {
-    const m = partidos.find(x => x.id === d.p), v = m.resultado === d.r ? null : d.r;
-    if (await db(sb.from("apuestas_partidos").update({ resultado: v }).eq("id", m.id).select("id"), "No se pudo guardar el resultado.")) { m.resultado = v; verPartidos(); verModelo(); }
-  }
   else if (d.b) {
     const r = registro.find(x => x.id === d.b), v = r.resultado === d.r ? "pendiente" : d.r;
-    if (await db(sb.from("apuestas_registro").update({ resultado: v }).eq("id", r.id).select("id"), "No se pudo guardar el resultado.")) { r.resultado = v; verPlata(); }
+    if (await db(sb.from("apuestas_registro").update({ resultado: v, cerrada: v === "pendiente" ? null : new Date().toISOString(), automatica: false }).eq("id", r.id).select("id"), "No se pudo guardar el resultado.")) { r.resultado = v; r.automatica = false; verPlata(); verModelo(); }
   }
-  else if (d.del) {
-    const r = registro.find(x => x.id === d.del);
-    if (await db(sb.from("apuestas_registro").delete().eq("id", r.id).select("id"), "No se pudo borrar.")) { registro = registro.filter(x => x !== r); verPlata(); say("Apuesta borrada.", r); }
-  }
-  else if (b.id === "undo" && deshacer) {
-    const r = deshacer, x = await db(sb.from("apuestas_registro").insert(r).select(), "No se pudo recuperar.");
-    if (x) { registro.push(...x); registro.sort((a, c) => c.creada < a.creada ? -1 : 1); verPlata(); say("Recuperada."); }
-  }
+  else if (d.del) { if (await marcar(d.del, new Date().toISOString(), "No se pudo borrar.")) say("Apuesta borrada.", d.del); }
+  else if (d.rec) { if (await marcar(d.rec, null, "No se pudo recuperar.")) say("Recuperada."); }
+  else if (b.id === "undo" && deshacer) { if (await marcar(deshacer, null, "No se pudo recuperar.")) say("Recuperada."); }
 });
 document.addEventListener("input", e => { const t = e.target; if (t.id === "c4") verCalc(); else if (/^e[12]$/.test(t.id)) verEjemplo(); else if (/^r[1-5]$/.test(t.id)) { clearTimeout(espera); espera = setTimeout(verRiesgo, 250); } });
-document.addEventListener("change", async e => {
-  const id = e.target.dataset.cierre; if (!id) return;
-  const r = registro.find(x => x.id === id), t = e.target.value.trim(), v = t ? +num(t).toFixed(2) : null;
-  if (t && !(v > 1)) return say("La cuota de cierre tiene que ser mayor a 1.");
-  if (await db(sb.from("apuestas_registro").update({ cuota_cierre: v }).eq("id", id).select("id"), "No se pudo guardar la cuota de cierre.")) { r.cuota_cierre = v; verPlata(); say("Cuota de cierre guardada."); }
-});
 $("fset").addEventListener("submit", async e => {
   e.preventDefault();
   const v = { user_id: uid, banca: entero($("a1").value), limite_semanal: entero($("a2").value) };
-  const d = await db(sb.from("apuestas_ajustes").upsert(v).select(), "No se pudieron guardar los ajustes.");
+  const d = await db(sb.from("apuestas_ajustes").upsert(v).select(AJ), "No se pudieron guardar los ajustes.");
   if (d) { ajustes = d[0] || v; verPlata(); say("Ajustes guardados."); }
 });
 function ruta() {
-  const v = ["hoy", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
+  const v = ["hoy", "combinadas", "plata", "aprender", "mas"].find(x => "#" + x === location.hash) || "hoy";
   document.querySelectorAll(".view").forEach(x => x.hidden = x.id !== "v-" + v);
   document.querySelectorAll("#tabs a").forEach(a => a.hash === "#" + v ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   if (v === "plata") grafico(); if (v === "mas") verRiesgo(); scrollTo(0, 0);

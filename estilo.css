@@ -51,3 +51,13 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--mark)}.j
 .cien{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px}.cien i{aspect-ratio:1;border-radius:50%;background:var(--line)}.cien .y{background:var(--mark)}#ecta .num{display:block;font-size:44px;margin:10px 0}
 dl{margin:0;max-width:70ch}dt{font-weight:700;font-size:19px;margin-top:20px}dd{margin:4px 0 0}.pasos{padding-left:22px;max-width:66ch}.pasos li{margin:10px 0}#v-mas h1{margin-bottom:22px}
 @media(max-width:620px){.lee{grid-template-columns:minmax(0,1fr)}.tabs a{font-size:15px;padding:9px 6px}}
+
+
+/* app de celular */
+.fresco{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}.fresco p{margin:0;font-size:15px!important}.court button{background:#ffffff22;border-color:#ffffff66;color:#fff}.ico{display:none}
+.aviso{border:2px solid var(--court);border-radius:14px;padding:18px;margin-bottom:26px;display:grid;gap:12px;justify-items:start}.aviso p{margin:0}.btn{display:inline-flex;align-items:center;min-height:44px;border-radius:8px;padding:8px 16px;background:var(--ball);color:#10162a;font-weight:600;text-decoration:none}
+.tot.n4{grid-template-columns:repeat(4,minmax(0,1fr))}.meses{width:100%;border-collapse:collapse;margin-top:10px}.meses th,.meses td{text-align:right;padding:9px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.meses th:first-child,.meses td:first-child{text-align:left}.meses th{font-size:14px;color:var(--soft)}
+.est{font-weight:700}.est.ganada{color:light-dark(#14702f,#6fdc8c)}.est.perdida{color:var(--clay)}.lista{padding-left:20px;max-width:66ch}.lista li{margin:8px 0}.row ul{margin:4px 0 0;padding-left:18px;font-size:14px;color:var(--soft)}#log+button{margin-top:16px}
+@media(max-width:760px){
+nav{position:static;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}.tabs{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--card);color:var(--ink);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:2px}.tabs a{flex:1 1 0;display:grid;justify-items:center;gap:2px;font-size:12px;padding:6px 0;min-height:50px}.ico{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}nav a:focus-visible{outline-color:var(--clay)}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}#msg{bottom:calc(80px + env(safe-area-inset-bottom))}.band{padding-block:26px}.tot.n4{grid-template-columns:repeat(2,minmax(0,1fr))}}
