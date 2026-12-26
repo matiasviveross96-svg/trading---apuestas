@@ -18,12 +18,12 @@
 <button class="go">Entrar</button><p id="lerr" role="alert"></p></form></section>
 
 <div id="app" hidden>
-<nav class="court"><div class="in"><b class="num">Mis apuestas</b><span class="tabs" id="tabs"><a href="#partidos">Partidos</a><a href="#plata">Mi plata</a><a href="#modelo">Modelo</a><a href="#ajustes">Ajustes</a></span></div></nav>
+<nav class="court"><div class="in"><b class="num">Mis apuestas</b><span class="tabs" id="tabs"><a href="#partidos">Partidos</a><a href="#plata">Mi plata</a><a href="#riesgo">Riesgo</a><a href="#modelo">Modelo</a><a href="#ajustes">Ajustes</a></span></div></nav>
 <div id="msg" role="status" aria-live="polite"></div>
 
 <main>
 <div id="v-partidos" class="view">
-<header class="band court top"><svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="5" opacity=".18"><path d="M60 40H1140V360H60ZM330 90V310M870 90V310M330 200H870M60 90H1140M60 310H1140"/></g></svg><div class="in"><h1>Los más probables</h1><p>Probable no quiere decir que convenga: mirá el precio.</p><div class="three" id="three"></div></div></header>
+<header class="band court top"><svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="5" opacity=".18"><path d="M60 40H1140V360H60ZM330 90V310M870 90V310M330 200H870M60 90H1140M60 310H1140"/></g></svg><div class="in"><h1 id="ver">Cargando…</h1><p id="ver2"></p><h2 class="sub">Los más probables</h2><div class="three" id="three"></div></div></header>
 <section class="band"><div class="in"><h2>Partidos</h2><p>El porcentaje es la chance de que gane ese equipo o jugador. El precio es lo que ganarías o perderías en promedio cada $100.</p>
 <div class="bar" id="flt"></div><div class="grid" id="list"></div>
 <details id="dnew"><summary>Agregar un partido</summary><form id="fnew" class="form">
@@ -44,6 +44,10 @@
 <h2>Cómo viene tu banca</h2><div id="chart"></div>
 <div class="two"><div><h2>Por deporte</h2><div id="bysport"></div></div><div><h2>Por tipo de apuesta</h2><div id="bytype"></div></div></div></div></section>
 <section class="band tint"><div class="in"><h2>Todas tus apuestas</h2><p>Anotá también las perdidas: es la única forma de saber si de verdad ganás.</p><div id="log"></div></div></section></div>
+
+<div id="v-riesgo" class="view" hidden><section class="band"><div class="in"><h1>¿Cuánto podés perder?</h1><p>Juega 2.000 veces la misma serie de apuestas y te muestra qué puede pasar, aunque elijas bien.</p>
+<div class="form f3"><label for="r1">Banca (ARS)<input id="r1" type="text" inputmode="numeric" value="100.000"></label><label for="r2">Monto por apuesta (ARS)<input id="r2" type="text" inputmode="numeric" value="2.000"></label><label for="r3">Cantidad de apuestas<input id="r3" type="text" inputmode="numeric" value="100"></label><label for="r4">Cuota promedio<input id="r4" type="text" inputmode="decimal" value="1,90"></label><label for="r5">Tu chance real de acertar (%)<input id="r5" type="text" inputmode="decimal" value="53"></label></div>
+<button id="mios">Usar mis números</button><div id="sim" aria-live="polite"></div></div></section></div>
 
 <div id="v-modelo" class="view" hidden><section class="band"><div class="in"><h1>¿Acierta el modelo?</h1><p>Compara lo que decían los porcentajes con lo que pasó. Marcá el resultado de cada partido en la lista.</p><div id="mod"></div></div></section></div>
 
